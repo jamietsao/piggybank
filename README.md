@@ -6,7 +6,8 @@ TypeScript, and Google Sheets. The spreadsheet is the database.
 The app shows the current balance and history, and records **Add money**,
 **Spend money**, and **Recount cash**. It preserves the existing four-column
 ledger and its balance formulas. There is no link that opens Google Sheets from
-the app, and no in-app editing or deletion yet.
+the app. Tap a history row to edit it. Deletion and date-based reordering
+are deferred.
 
 [SPEC.md](SPEC.md) records product behavior, architecture, the spreadsheet schema,
 and future design. [AGENTS.md](AGENTS.md) records the agent working agreements,
@@ -153,6 +154,20 @@ originals. Local development still targets the disposable copy; Preview stays re
 - [x] **Safari usability:** confirm the balance/history fit the screen and
   refresh and returning to the app work; user review passed.
 - [ ] **History details:** check older entries, date ranges, and recount markers.
+- [x] **Local edits on a disposable copy:** the user verified description and
+  amount and date changes, switching Add to Spend, editing a converted recount,
+  and seeing the negative balance warning.
+- [ ] **Remaining local edit checks:** check unchanged Save and cancel on the
+  disposable copy, including going back from the negative balance warning.
+  Verify the same row changes, formulas survive, and later recounts stop balance
+  changes. Change the sheet while editing and check that the save is rejected.
+- [ ] **After deploying edits, before correcting older transactions:** review
+  both original sheets for physical recounts recorded as adjustments. For each
+  confirmed recount, copy its Balance (C) and paste **values only** into the
+  same cell before clearing Amount (B). Verify the counted total and current
+  balance are unchanged and Piggybank shows the recount after refresh.
+  - [ ] Older daughter's sheet reviewed
+  - [ ] Younger daughter's sheet reviewed
 - [x] **External edits:** the user confirmed that direct spreadsheet updates
   and row deletions appear in the app after automatic refresh.
 - [x] **Second-account access:** Google sign-in succeeded on the user's phone;

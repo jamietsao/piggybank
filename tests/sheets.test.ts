@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-import { appendTransaction, googleRequest, readSheet } from "@/lib/sheets";
+import { appendTransaction, editTransaction, googleRequest, readSheet } from "@/lib/sheets";
 import { validateTransaction } from "@/lib/transactions";
 
 const connection = { googleSub: "child-one", displayName: "One", spreadsheetId: "sheet-one", sheetId: 0 };
@@ -17,6 +17,28 @@ function successfulRead(title = "Kid's savings") {
 }
 
 describe("Google Sheets integration", () => {
+  const edit = { row: 2, action: "add", amount: "270", description: "=literal", spreadsheetId: "untrusted" };
+  it("edits just the note on the configured sheet, preserving historical dates", async () => {
+    successfulRead();
+    const { revision } = await readSheet("token", connection);
+    successfulRead();
+    fetchMock.mockResolvedValueOnce(Response.json({ replies: [{}] }));
+    await editTransaction("token", connection, { ...edit, revision });
+    const [url, init] = fetchMock.mock.calls[4];
+    expect(url).toBe("https://sheets.googleapis.com/v4/spreadsheets/sheet-one:batchUpdate");
+    expect(JSON.parse(String(init?.body)).requests).toEqual([{ updateCells: {
+      start: { sheetId: 0, rowIndex: 1, columnIndex: 3 },
+      rows: [{ values: [{ userEnteredValue: { stringValue: "=literal" } }] }],
+      fields: "userEnteredValue",
+    } }]);
+  });
+  it("blocks stale edits and read-only edits before writing", async () => {
+    successfulRead();
+    await expect(editTransaction("token", connection, { ...edit, revision: "stale" })).rejects.toMatchObject({ code: "STALE_EDIT" });
+    vi.stubEnv("ENABLE_SHEET_WRITES", "false");
+    await expect(editTransaction("token", connection, edit)).rejects.toMatchObject({ code: "READ_ONLY" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
   it("resolves the configured tab from metadata and escapes its actual title", async () => {
     successfulRead();
     expect((await readSheet("token", connection)).balanceCents).toBe(27000);

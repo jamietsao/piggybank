@@ -10,6 +10,7 @@ export type TransactionInput = {
 };
 
 export type LedgerEntry = {
+  isoDate?: string;
   row: number;
   date: string;
   description: string;
@@ -19,6 +20,7 @@ export type LedgerEntry = {
 };
 
 export type Ledger = {
+  revision?: string;
   balanceCents: number | null;
   entries: LedgerEntry[];
   canWrite: boolean;

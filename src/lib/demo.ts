@@ -1,4 +1,5 @@
 import "server-only";
+import { validateEdit } from "./edits";
 import type { Ledger } from "./types";
 import { localToday } from "./money";
 import { requireConfirmation, type ValidatedTransaction } from "./transactions";
@@ -15,12 +16,28 @@ const initial: Ledger = {
   ],
 };
 const demoGlobal = globalThis as typeof globalThis & { piggybankDemo?: Ledger };
+initial.revision = "initial";
+for (const entry of initial.entries) {
+  entry.isoDate = "2026-10-" + entry.date.split("/")[1].padStart(2, "0");
+}
+export function editDemo(input: unknown) {
+  const ledger = readDemo();
+  const { entry, date, description, value, delta, balances, balance, change } = validateEdit(ledger, input);
+  for (const item of balances) item.balanceCents = item.balanceCents! + delta;
+  if (date) entry.date = entry.isoDate = date;
+  entry.description = description;
+  entry.kind = change.action;
+  if (entry.kind !== "recount") entry.amountCents = value;
+  ledger.balanceCents = balance;
+  ledger.revision = crypto.randomUUID();
+}
 export function readDemo() { demoGlobal.piggybankDemo ??= structuredClone(initial); return demoGlobal.piggybankDemo; }
 export function appendDemo(transaction: ValidatedTransaction) {
   const ledger = readDemo();
   const balance = ledger.balanceCents!;
   requireConfirmation(transaction, balance);
+  ledger.revision = crypto.randomUUID();
   const signedAmount = transaction.action === "spend" ? -transaction.cents : transaction.cents;
   ledger.balanceCents = transaction.action === "recount" ? transaction.cents : balance + signedAmount;
-  ledger.entries.unshift({ row: (ledger.entries[0]?.row || 1) + 1, date: transaction.date || localToday(), description: transaction.description, amountCents: transaction.action === "recount" ? null : signedAmount, balanceCents: ledger.balanceCents, kind: transaction.action });
+  ledger.entries.unshift({ row: (ledger.entries[0]?.row || 1) + 1, isoDate: transaction.date, date: transaction.date || localToday(), description: transaction.description, amountCents: transaction.action === "recount" ? null : signedAmount, balanceCents: ledger.balanceCents, kind: transaction.action });
 }

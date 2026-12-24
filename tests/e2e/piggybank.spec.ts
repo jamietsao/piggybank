@@ -2,23 +2,56 @@ import { expect, test } from "@playwright/test";
 import type { Ledger, TransactionInput } from "../../src/lib/types";
 
 const initial: Ledger = {
+  revision: "fixture",
   balanceCents: 27000, canWrite: true, problem: null,
   entries: Array.from({ length: 25 }, (_, index) => ({ row: 26 - index, date: "10/10/26", description: index === 0 ? "A new book" : `Earlier entry ${index}`, amountCents: index === 0 ? -2000 : 100, balanceCents: 27000, kind: index === 0 ? "spend" : "add" })),
 };
 
 test.beforeEach(async ({ page }) => {
   let ledger = structuredClone(initial);
+  ledger.entries[0].isoDate = "2026-10-10";
   await page.route("**/api/ledger", route => route.fulfill({ json: ledger }));
   await page.route("**/api/transactions", async route => {
     const entry = route.request().postDataJSON() as TransactionInput;
     const cents = Math.round(Number(entry.amount) * 100);
     const signed = entry.action === "spend" ? -cents : cents;
+    if (route.request().method() === "PATCH") {
+      expect(entry).toMatchObject({ revision: "fixture", row: 26 });
+      ledger.balanceCents = ledger.balanceCents! - ledger.entries[0].amountCents! + signed;
+      Object.assign(ledger.entries[0], { description: entry.description, date: entry.date, isoDate: entry.date, amountCents: signed, balanceCents: ledger.balanceCents, kind: entry.action });
+      return route.fulfill({ json: { saved: true } });
+    }
     ledger = { ...ledger, balanceCents: entry.action === "recount" ? cents : ledger.balanceCents! + signed };
     ledger.entries = [{ row: ledger.entries[0].row + 1, date: entry.date, description: entry.description || "Recounted cash", amountCents: entry.action === "recount" ? null : signed, balanceCents: ledger.balanceCents, kind: entry.action }, ...ledger.entries];
     await route.fulfill({ json: { saved: true } });
   });
   await page.goto("/");
   await expect(page.getByLabel("Current balance")).toContainText("$270.00");
+});
+
+test("edits in place and requires confirmation for switching types", async ({ page }) => {
+  const row = page.locator(".transaction-row").first();
+  await row.click();
+  const dialog = page.getByRole("dialog");
+  const save = dialog.getByRole("button", { name: "Save changes" });
+  await expect(save).toBeDisabled();
+  await expect(dialog.getByLabel("Date", { exact: true })).toHaveValue("2026-10-10");
+  await dialog.getByLabel("Amount").fill("20");
+  await expect(save).toBeDisabled();
+  await dialog.getByLabel("Description").fill("A second book");
+  await dialog.getByLabel("Amount").fill("15.25");
+  await dialog.getByLabel("Date", { exact: true }).fill("2026-10-09");
+  await expect(dialog).toContainText("$274.75");
+  await save.click();
+  await expect(row).toContainText("A second book");
+  await expect(row).toContainText("2026-10-09");
+  await row.click();
+  await dialog.getByRole("button", { name: "Add money" }).click();
+  await save.click();
+  await expect(dialog).toContainText("Switch this entry");
+  await dialog.getByRole("button", { name: "Confirm and save" }).click();
+  await expect(page.getByLabel("Current balance")).toContainText("$305.25");
+  await expect(page.locator(".history-count")).toContainText("25 entries");
 });
 
 test("shows history progressively without a spreadsheet-opening link or horizontal overflow", async ({ page }, testInfo) => {

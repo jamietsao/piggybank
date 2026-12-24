@@ -13,13 +13,13 @@ export default function PrivacyPage() {
       <div className="privacy-heading">
         <div className="eyebrow">YOUR MONEY, YOUR INFORMATION</div>
         <h1>Privacy policy</h1>
-        <p className="privacy-updated">Updated <time dateTime="2026-10-13">October 13, 2026</time></p>
+        <p className="privacy-updated">Updated <time dateTime="2026-12-23">December 23, 2026</time></p>
         <p>Piggybank is a private family app operated by Jamie Tsao. It helps configured family members track physical cash using their own Google Sheets.</p>
       </div>
       <section className="privacy-section" aria-labelledby="privacy-data">
         <h2 id="privacy-data">Information the app uses</h2>
         <p>Google sign-in provides your Google account ID and basic profile information, including your email address. Piggybank uses the account ID to check access. A parent configures your display name and the spreadsheet connected to your account.</p>
-        <p>The app reads dates, amounts, balances, and descriptions from that connected spreadsheet. Adding, spending, or recounting money appends a new entry to the same spreadsheet.</p>
+        <p>The app reads dates, amounts, balances, and descriptions from that connected spreadsheet. Adding, spending, or recounting money appends a new entry to the same spreadsheet. Saving an edit updates the selected entry in that spreadsheet.</p>
       </section>
       <section className="privacy-section" aria-labelledby="privacy-use">
         <h2 id="privacy-use">How that information is used</h2>

@@ -14,7 +14,7 @@ export type ValidatedTransaction = {
 export function validateTransaction(input: unknown): ValidatedTransaction {
   if (!input || typeof input !== "object") throw new AppError("INVALID_INPUT", "Check your entry and try again.");
   const value = input as Record<string, unknown>;
-  if (!["add", "spend", "recount"].includes(String(value.action))) throw new AppError("INVALID_ACTION", "Choose how your money changed.");
+  if (typeof value.action !== "string" || !["add", "spend", "recount"].includes(value.action)) throw new AppError("INVALID_ACTION", "Choose how your money changed.");
   const action = value.action as Action;
   const cents = parseMoney(value.amount, action === "recount");
   const description = typeof value.description === "string" ? value.description.trim() : "";

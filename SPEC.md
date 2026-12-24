@@ -103,8 +103,7 @@ Google brand/scope verification is a separate status from OAuth audience publish
 
 ### Deferred features
 
-- Editing and deleting transactions in the app; corrections currently happen
-  in Google Sheets.
+- Deleting transactions and chronological insertion/reordering.
 - Public registration, automatic spreadsheet discovery, and creation for new
   users. See the future-onboarding design below.
 - Offline transaction queues, recurring allowances, categories, savings goals,
@@ -113,6 +112,14 @@ Google brand/scope verification is a separate status from OAuth audience publish
 ## Product behavior
 
 ### Balance and history
+
+Tap a writable history row to edit it in place. Save changes is disabled
+until a value changes. Preserve unmodified date text, including ranges.
+Add and Spend can switch with confirmation. Recounts stay recounts.
+Confirm a changed counted total or an edit producing a negative running
+balance. A single confirmation covers overlapping cases. The preview applies
+the signed difference only until the next recount. Changing a date leaves
+the row in place for this checkpoint.
 
 - Home shows the current balance, three money actions, and recent history.
 - History uses reverse spreadsheet row order, not date order. Backdated entries
@@ -219,9 +226,12 @@ calendar date, so storage does not shift it across time zones.
   formulas; a concurrent edit after the confirmation read can still change the
   balance used by a save. Exact confirmation amounts are not guaranteed during
   simultaneous recounts, confirmations, or structural spreadsheet edits.
-- Ledger entry `row` is the current row number for display/keying, not a stable
-  transaction ID. Future editing/deletion needs an explicit row-identity and
-  concurrency design.
+- Edits identify a row within a snapshot. The server compares a revision of
+  the configured sheet, tab and A–D contents against a fresh read. A mismatch
+  requires reopening the entry. A concurrent change between read and write
+  can still race. One batch updates only changed cells, preserving running
+  formulas. A matching literal opening balance tracks its starting amount.
+  Unexpected literal balances in the affected chain block amount changes.
 - The earlier sanitized reference fixture contains 96 amounts/balances and ends
   at $270.00, including a historical $420 balance reset. Tests place its values
   in the current column order, matching a sheet whose columns have been moved.
@@ -304,6 +314,7 @@ suppresses that referrer and can prevent Picker from loading.
 | `POST /api/auth/logout` | Clear session | Redirect to home |
 | `GET /api/ledger` | Read the account's ledger | `Ledger` |
 | `POST /api/transactions` | Validate and append a money entry | `{ saved: true }` |
+| `PATCH /api/transactions` | Edit by row and revision using transaction fields, omitting date to retain historical text | `{ saved: true }` |
 | `GET /api/connection` | Obtain short-lived Picker credentials | `{ pickerToken, apiKey, appId }` |
 | `POST /api/connection` | Verify the selected configured file | `{ connected: true }` |
 

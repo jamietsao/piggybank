@@ -29,7 +29,12 @@ export function parseLedger(rows: { values?: Cell[] }[], writesAllowed = true): 
     if (!cells.some(populated)) return;
     const amountCents = cellCents(cells[1]);
     const balanceCents = cellCents(cells[2]);
-    entries.push({ row: index + 2, date: text(cells[0]), description: text(cells[3]), amountCents, balanceCents, kind: amountCents === null ? "recount" : amountCents < 0 ? "spend" : "add" });
+    let cellsDate: string | undefined;
+    const serial = cells[0]?.effectiveValue?.numberValue;
+    if (serial !== undefined && serial >= 2 && serial < 2958466) {
+      cellsDate = new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86400000).toISOString().slice(0, 10);
+    }
+    entries.push({ row: index + 2, isoDate: cellsDate, date: text(cells[0]), description: text(cells[3]), amountCents, balanceCents, kind: amountCents === null ? "recount" : amountCents < 0 ? "spend" : "add" });
   });
   const balanceCents = entries.length ? entries[entries.length - 1].balanceCents : null;
   const problem = balanceCents === null ? "The latest row has no valid balance. Ask a parent to repair it in Google Sheets, then refresh." : null;

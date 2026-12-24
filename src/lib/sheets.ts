@@ -1,4 +1,7 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import { validateEdit } from "./edits";
+import { dateSerial } from "./transactions";
 import type { SheetConnection } from "./config";
 import { writesEnabled } from "./config";
 import { AppError } from "./errors";
@@ -21,7 +24,7 @@ export async function googleRequest<T>(token: string, url: string, init: Request
   catch { throw new AppError(writing ? "SAVE_UNCERTAIN" : "GOOGLE_UNAVAILABLE", writing ? "Check the history before retrying this entry; the save could not be confirmed." : "Google returned an unreadable response. Try again.", 503, writing); }
 }
 
-export async function readSheet(token: string, connection: SheetConnection) {
+async function readSnapshot(token: string, connection: SheetConnection) {
   const base = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(connection.spreadsheetId)}`;
   const metadata = await googleRequest<{ sheets?: { properties: { sheetId: number; title: string } }[] }>(token, `${base}?fields=sheets.properties(sheetId,title)`);
   const tab = metadata.sheets?.find(sheet => sheet.properties.sheetId === connection.sheetId);
@@ -29,7 +32,57 @@ export async function readSheet(token: string, connection: SheetConnection) {
   const range = `'${tab.properties.title.replaceAll("'", "''")}'!A:D`;
   const query = new URLSearchParams({ ranges: range, includeGridData: "true", fields: "sheets(data(startRow,rowData(values(formattedValue,effectiveValue,userEnteredValue))))" });
   const result = await googleRequest<{ sheets?: { data?: { startRow?: number; rowData?: { values?: Cell[] }[] }[] }[] }>(token, `${base}?${query}`);
-  return parseLedger(result.sheets?.[0]?.data?.[0]?.rowData || [], writesEnabled());
+  const rows = result.sheets?.[0]?.data?.[0]?.rowData || [];
+  const ledger = parseLedger(rows, writesEnabled());
+  const cells = rows.map(row => row.values?.map(cell => [
+    cell.formattedValue, cell.effectiveValue?.numberValue, cell.effectiveValue?.stringValue,
+    cell.userEnteredValue?.formulaValue, cell.userEnteredValue?.numberValue, cell.userEnteredValue?.stringValue,
+  ]));
+  ledger.revision = createHash("sha256").update(JSON.stringify([connection.spreadsheetId, connection.sheetId, cells])).digest("hex");
+  return { rows, ledger };
+}
+
+export async function readSheet(token: string, connection: SheetConnection) {
+  return (await readSnapshot(token, connection)).ledger;
+}
+
+export async function editTransaction(token: string, connection: SheetConnection, input: unknown) {
+  if (!writesEnabled()) throw new AppError("READ_ONLY", "This sheet is read-only.", 403);
+  const { rows, ledger } = await readSnapshot(token, connection);
+  const { entry, date, description, value, delta, balances } = validateEdit(ledger, input);
+  const requests: object[] = [];
+  function update(columnIndex: number, userEnteredValue: Cell["userEnteredValue"], formatDate = false) {
+    requests.push({ updateCells: {
+      start: { sheetId: connection.sheetId, rowIndex: entry.row - 1, columnIndex },
+      rows: [{ values: [{ userEnteredValue, ...(formatDate && { userEnteredFormat: { numberFormat: { type: "DATE", pattern: "m/d/yy" } } }) }] }],
+      fields: formatDate ? "userEnteredValue,userEnteredFormat.numberFormat" : "userEnteredValue",
+    } });
+  }
+  if (date) update(0, { numberValue: dateSerial(date) }, !entry.isoDate);
+  if (description !== entry.description) update(3, { stringValue: description });
+  if (delta) {
+    const cells = rows[entry.row - 1].values!;
+    const recount = entry.kind === "recount";
+    const unsupported = new AppError("INVALID_EDIT", "This row has an unusual balance or formula. Check it in Google Sheets before changing the amount.", 422);
+    if (recount) {
+      if (cells[1]?.userEnteredValue || cells[2]?.userEnteredValue?.formulaValue) throw unsupported;
+      update(2, { numberValue: value / 100 });
+    } else {
+      if (cells[1]?.userEnteredValue?.formulaValue) throw unsupported;
+      update(1, { numberValue: value / 100 });
+    }
+    // Leave running formulas intact. Only a literal opening balance may
+    // need updating alongside its matching starting amount.
+    for (const item of balances) {
+      if (item.kind === "recount") continue;
+      if (item.balanceCents === null) throw unsupported;
+      if (rows[item.row - 1].values?.[2]?.userEnteredValue?.formulaValue) continue;
+      if (item.row !== 2 || item.amountCents !== item.balanceCents) throw unsupported;
+      update(2, { numberValue: value / 100 });
+    }
+  }
+  await googleRequest(token, `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(connection.spreadsheetId)}:batchUpdate`,
+    { method: "POST", body: JSON.stringify({ requests }) }, true);
 }
 
 export async function appendTransaction(token: string, connection: SheetConnection, transaction: ValidatedTransaction) {

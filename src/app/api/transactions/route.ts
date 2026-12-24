@@ -1,9 +1,22 @@
 import { demoEnabled, resolveSheetConnection } from "@/lib/config";
-import { appendDemo } from "@/lib/demo";
+import { appendDemo, editDemo } from "@/lib/demo";
 import { requireGoogleSession } from "@/lib/session";
-import { appendTransaction } from "@/lib/sheets";
+import { appendTransaction, editTransaction } from "@/lib/sheets";
 import { errorResponse, json, readJson, requireSameOrigin } from "@/lib/http";
 import { validateTransaction } from "@/lib/transactions";
+
+export async function PATCH(request: Request) {
+  try {
+    requireSameOrigin(request);
+    const input = await readJson(request);
+    if (demoEnabled()) editDemo(input);
+    else {
+      const session = await requireGoogleSession();
+      await editTransaction(session.accessToken, resolveSheetConnection(session.googleSub), input);
+    }
+    return json({ saved: true });
+  } catch (error) { return errorResponse(error); }
+}
 
 export async function POST(request: Request) {
   try {

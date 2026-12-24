@@ -65,7 +65,17 @@ button, a { touch-action: manipulation; }
 .history-count { font-size: 10px; white-space: nowrap; color: var(--muted); border: 1px solid var(--line); padding: 6px 9px; border-radius: 7px; }
 .transaction-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); overflow: hidden; }
 .transaction-row { display: flex; align-items: center; gap: 14px; min-height: 83px; padding: 18px 23px; }
-.transaction-row + .transaction-row { border-top: 1px solid #edf0e7; }
+.transaction-list li + li { border-top: 1px solid #edf0e7; }
+.transaction-row { width: 100%; text-align: left; background: transparent; border: 0; }
+.transaction-row:disabled { opacity: 1; cursor: default; }
+.transaction-row:focus-visible { outline-offset: -4px; }
+.transaction-row:enabled:hover { background: #f6f8f1; }
+.transaction-row > svg { flex-shrink: 0; color: var(--muted); }
+.edit-kind { display: flex; gap: 4px; padding: 4px; background: #eef0e7; border-radius: 14px; margin-top: 16px; }
+.edit-kind button { flex: 1; border: none; background: transparent; }
+.edit-kind [aria-pressed=true] { background: var(--paper); box-shadow: 0 1px 4px #263b2822; }
+.edit-kind [aria-pressed=true].add { color: #446339; }
+.edit-kind [aria-pressed=true].spend { color: #974431; }
 .transaction-icon { display: inline-flex; align-items: center; justify-content: center; width: 37px; height: 37px; border-radius: 12px; flex-shrink: 0; }
 .transaction-details { flex: 1; min-width: 0; }
 .transaction-details strong { font-size: 13px; font-weight: 550; display: block; overflow-wrap: anywhere; line-height: 1.5; }
