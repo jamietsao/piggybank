@@ -63,6 +63,11 @@ it("requires confirmation for moving a recount or producing a negative historica
   expect(() => validateInsertion(ledger, { ...transaction, revision: "stale" })).toThrow(/changed/);
 });
 
+it("requires fresh consent when a confirmed recount becomes an append after a refresh", () => {
+  const change = { ...transaction, date: "2026-01-10", action: "recount" as const, confirmed: true, revision: "old" };
+  expect(() => validateInsertion(ledger, change)).toThrow(/confirm again/);
+});
+
 it("handles inserts before the opening amount and leaves ordinary appends alone", () => {
   const first = { ...transaction, date: "2025-12-31", action: "add" as const };
   const plan = planOrder(ledger, first)!;

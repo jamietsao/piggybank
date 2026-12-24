@@ -171,6 +171,9 @@ originals. Local development still targets the disposable copy; Preview stays re
   moving earlier and later, correcting a misplaced entry via description,
   inserting a backdated recount, and moving an entry to an earlier date
   across that reset with same-day ordering and the fixed total preserved.
+- [ ] **Hosted review:** after local approval, check editing, deletion and
+  date placement on a disposable copy in mobile Safari. Keep synthetic
+  entries off both original sheets.
 - [ ] **After deploying edits, before correcting older transactions:** review
   both original sheets for physical recounts recorded as adjustments. For each
   confirmed recount, copy its Balance (C) and paste **values only** into the
@@ -284,8 +287,11 @@ npm run test:e2e
   checks, file resolution, write requests, and uncertain saves.
 - Playwright checks phone/tablet layouts and WebKit phone flows, history,
   additions, overspending confirmation, zero recounts, failed drafts, repeated
-  taps, and invalid balances. It uses fictional data and mocked API responses;
-  it does **not** authenticate to Google or modify real Sheets.
+  taps, edits, deletion, date ordering, stale confirmations and invalid
+  balances. Browser tests use mocked responses except for one phone test
+  that exercises the local handlers against fictional in-memory data.
+  This shared demo test skips the other two projects. Browser tests do
+  **not** authenticate to Google or modify real Sheets.
 - `tests/fixtures/reference-balances.json` and
   `tests/fixtures/notes-ledger-balances.json` contain only amounts and balances
   from the provided test copies. Names, dates, and notes are omitted.

@@ -22,13 +22,14 @@ database, separate registration system, or copied financial ledger.
 
 Implemented: responsive balance/history screens, Google OAuth, file-specific
 spreadsheet authorization, account isolation, Add money, Spend money, Recount
-cash, confirmations, error handling, and automated tests. A local preview uses
-clearly marked fictional data.
+cash, confirmations, error handling, and automated tests. Editing, deletion
+and chronological placement have passed primary local checks on a disposable
+copy. Hosted verification of these changes remains pending.
 
-As of 2026-10-12, type checking, the production build, 63 unit/integration tests,
-and 24 browser checks have passed. Browser checks cover phone and tablet sizes
-in Chromium and a phone configuration in WebKit with mocked APIs. These are
-not proof of real Google authorization or execution of formulas in Google Sheets.
+Browser tests cover phone and tablet sizes in Chromium and a phone configuration
+in WebKit. Most use intercepted requests. A separate local ordering test uses
+the real handlers and fictional in-memory ledger. See the README checklist for
+live Google authorization and formula checks.
 
 Local Google credentials are configured. Live Google sign-in has succeeded for
 one configured account in desktop Chrome, and the live Picker dialog renders
@@ -231,8 +232,8 @@ calendar date, so storage does not shift it across time zones.
   row with data anywhere in the tab; unrelated data below the ledger or in other
   columns could move the append point. Put summaries on another tab.
 - When adding ordinary rows directly in Sheets, maintain the Balance formula.
-  The app does not repair spreadsheet formulas or propagate them into manually
-  added rows.
+  Structural operations reconnect affected formulas. They do not repair
+  unrelated data or automatically convert old adjustments into recounts.
 - Changes before a literal recount reset do not affect balances after that reset.
   Deleting a row directly in Sheets can break existing formula references.
 - Sheets reads and appends are separate operations, without a compare-and-swap
@@ -242,7 +243,8 @@ calendar date, so storage does not shift it across time zones.
   simultaneous recounts, confirmations, or structural spreadsheet edits.
 - Edits identify a row within a snapshot. The server compares a revision of
   the configured sheet, tab and A–D contents against a fresh read. A mismatch
-  requires reopening the entry. A concurrent change between read and write
+  requires reopening the entry. A new entry awaiting confirmation must be
+  reviewed again if the sheet revision changes. A concurrent change between read and write
   can still race. One batch updates only changed cells, preserving running
   formulas. A matching literal opening balance tracks its starting amount.
   Unexpected literal balances in the affected chain block amount changes.

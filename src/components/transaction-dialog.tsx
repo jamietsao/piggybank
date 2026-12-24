@@ -28,6 +28,8 @@ export function TransactionDialog({ edit, ledger, action, balanceCents, onClose,
   const cancelDelete = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (deletion) cancelDelete.current?.focus(); }, [deletion]);
   const [confirming, setConfirming] = useState(false);
+  const reviewedRevision = useRef<string | undefined>(undefined);
+  const [stale, setStale] = useState(false);
   const [uncertain, setUncertain] = useState(false);
 
   useEffect(() => {
@@ -79,7 +81,7 @@ export function TransactionDialog({ edit, ledger, action, balanceCents, onClose,
   }
 
   async function confirmDeletion() {
-    if (!edit || !deletion || submitting.current || uncertain) return;
+    if (!edit || !deletion || submitting.current || uncertain || stale) return;
     submitting.current = true;
     setSaving(true);
     setError(null);
@@ -94,7 +96,7 @@ export function TransactionDialog({ edit, ledger, action, balanceCents, onClose,
       if (result.uncertain || response.status >= 500) throw new Error();
       if (!response.ok) {
         setError(result.error || "Couldn’t delete your entry.");
-        if (result.code === "STALE_EDIT") await onRefresh();
+        if (result.code === "STALE_EDIT") { setStale(true); await onRefresh(); }
         return;
       }
       if (!result.deleted) throw new Error();
@@ -109,14 +111,23 @@ export function TransactionDialog({ edit, ledger, action, balanceCents, onClose,
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (submitting.current || uncertain || balanceCents === null) return;
+    if (submitting.current || uncertain || stale || balanceCents === null) return;
+    if (confirming && reviewedRevision.current !== input.revision) {
+      setConfirming(false);
+      setError("Your sheet changed. Review the updated balance before saving.");
+      return;
+    }
     setError(null);
     try {
       if (edit && !planEdit(edit.ledger, input).changed) return;
       const needsConfirmation = preview ? preview.needsConfirmation :
         currentAction === "recount" || (order ? order.negative : currentAction === "spend" && nextBalance! < 0);
       if (!edit && ledger) planOrder(ledger, validateTransaction(input));
-      if (!confirming && needsConfirmation) { setConfirming(true); return; }
+      if (!confirming && needsConfirmation) {
+        reviewedRevision.current = input.revision;
+        setConfirming(true);
+        return;
+      }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Check your entry."); return; }
     submitting.current = true;
     setSaving(true);
@@ -125,6 +136,7 @@ export function TransactionDialog({ edit, ledger, action, balanceCents, onClose,
       const result = await response.json() as ApiError & { saved?: boolean };
       if (!response.ok) {
         setError(result.error || "Could not save your entry.");
+        if (edit && result.code === "STALE_EDIT") setStale(true);
         setConfirming(false);
         if (result.uncertain || response.status >= 500) { setUncertain(true); await onRefresh(); }
         if (result.code === "CONFIRMATION_REQUIRED" || result.code === "STALE_EDIT") await onRefresh();
@@ -156,7 +168,7 @@ export function TransactionDialog({ edit, ledger, action, balanceCents, onClose,
       {deletion.negative && <p className="notice warning">A balance in your history will be below zero.</p>}
       {error && <div className="notice error" role="alert">{error}</div>}
       <div className="dialog-actions">
-        {uncertain ? <button className="button secondary" onClick={onClose}>Close and check history</button> : <>
+        {uncertain || stale ? <button className="button secondary" onClick={onClose}>Close and check history</button> : <>
           <button ref={cancelDelete} className="button secondary" disabled={saving} onClick={() => { setDeletion(null); setError(null); }}>Go back</button>
           <button className="button delete-confirm" disabled={saving} onClick={confirmDeletion}>{saving ? "Deleting…" : "Yes, delete"}</button>
         </>}
@@ -165,7 +177,7 @@ export function TransactionDialog({ edit, ledger, action, balanceCents, onClose,
     <h2 id={edit ? "edit-transaction-title" : "transaction-title"}>{edit ? currentAction === "recount" ? "Edit recount" : "Edit transaction" : titles[currentAction]}</h2>
     {!edit && <p className="dialog-description">{currentAction === "recount" ? "Count your cash, then enter the total here. This becomes your new balance." : currentAction === "add" ? "A gift, pocket money, or a job well done." : "What did you use your money for?"}</p>}
     <form onSubmit={submit}>
-      <fieldset disabled={saving || confirming || uncertain}>
+      <fieldset disabled={saving || confirming || uncertain || stale}>
         {edit && currentAction !== "recount" && <div className="edit-kind" role="group" aria-label="Transaction type">
           <button type="button" className="button add" aria-pressed={currentAction === "add"} onClick={() => setKind("add")}><ArrowDownLeft size={17}/>Add money</button>
           <button type="button" className="button spend" aria-pressed={currentAction === "spend"} onClick={() => setKind("spend")}><ArrowUpRight size={17}/>Spend money</button>
@@ -188,9 +200,17 @@ export function TransactionDialog({ edit, ledger, action, balanceCents, onClose,
         {order.negative && "A balance in your history will be below zero. Save anyway?"}
       </> : currentAction === "recount" ? `Your balance will change from ${formatMoney(balanceCents!)} to ${formatMoney(nextBalance!)}. Save this recount?` : `This will take your balance below zero, to ${formatMoney(nextBalance!)}. Save it anyway?`}</div>}
       {error && <div className="notice error" role="alert">{error}</div>}
-      {uncertain ? <div className="uncertain-actions"><button type="button" className="button secondary" onClick={onClose}>Close and check history</button><button type="button" className="text-button" onClick={() => { setUncertain(false); setError(null); }}>I checked; this entry wasn’t saved</button></div> : <div className="dialog-actions">{confirming && <button type="button" className="button secondary" disabled={saving} onClick={() => setConfirming(false)}>Go back</button>}<button type="submit" className="button primary" disabled={saving || balanceCents === null || (!!edit && preview?.changed === false)}><Check size={18} />{saving ? "Saving…" : confirming ? "Confirm and save" : edit ? "Save changes" : "Save entry"}</button></div>}
+      {uncertain || stale ? <div className="uncertain-actions">
+        <button type="button" className="button secondary" onClick={onClose}>Close and check history</button>
+        {uncertain && <button type="button" className="text-button" onClick={() => { setUncertain(false); setError(null); }}>I checked; this entry wasn’t saved</button>}
+      </div> : <div className="dialog-actions">
+        {confirming && <button type="button" className="button secondary" disabled={saving} onClick={() => setConfirming(false)}>Go back</button>}
+        <button type="submit" className="button primary" disabled={saving || balanceCents === null || (!!edit && preview?.changed === false)}>
+          <Check size={18} />{saving ? "Saving…" : confirming ? "Confirm and save" : edit ? "Save changes" : "Save entry"}
+        </button>
+      </div>}
     </form>
-    {edit && !confirming && !uncertain && <button type="button" className="button delete-entry" disabled={saving} onClick={reviewDeletion}>
+    {edit && !confirming && !uncertain && !stale && <button type="button" className="button delete-entry" disabled={saving} onClick={reviewDeletion}>
       <Trash2 size={16}/>Delete {edit.entry.kind === "recount" ? "recount" : "transaction"}
     </button>}
     </>}

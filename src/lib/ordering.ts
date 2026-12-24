@@ -67,6 +67,9 @@ export type OrderPlan = NonNullable<ReturnType<typeof planOrder>>;
 
 export function validateInsertion(ledger: Ledger, change: ValidatedTransaction) {
   const plan = planOrder(ledger, change);
+  if (change.confirmed && change.revision && change.revision !== ledger.revision) {
+    throw new AppError("CONFIRMATION_REQUIRED", "Your sheet changed. Review the updated balance and confirm again.", 409);
+  }
   if (!plan) return null;
   if (!ledger.revision || ledger.revision !== change.revision) {
     throw new AppError("STALE_EDIT", "Your sheet changed. Review the refreshed balance and try again.", 409);

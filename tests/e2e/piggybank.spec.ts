@@ -62,6 +62,55 @@ test("reviews the saved row, cancels without losing edits and confirms deletion"
   await expect(page.getByText("Your entry was deleted.")).toBeVisible();
 });
 
+test("fits the editor and delete action on a small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.locator(".transaction-row").first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "Delete transaction" })).toBeInViewport({ ratio: 1 });
+  expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 320, height: 568 });
+  expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await dialog.getByRole("button", { name: "Delete transaction" }).click();
+  await expect(dialog.getByRole("button", { name: "Yes, delete" })).toBeInViewport({ ratio: 1 });
+});
+
+for (const operation of ["edit", "delete"]) {
+  test(`requires reopening after a stale ${operation}`, async ({ page }) => {
+    await page.route("**/api/transactions", route => route.fulfill({
+      status: 409, json: { code: "STALE_EDIT", error: "Your sheet changed." },
+    }));
+    await page.locator(".transaction-row").first().click();
+    const dialog = page.getByRole("dialog");
+    if (operation === "edit") {
+      await dialog.getByLabel("Description").fill("New title");
+      await dialog.getByRole("button", { name: "Save changes" }).click();
+    } else {
+      await dialog.getByRole("button", { name: "Delete transaction" }).click();
+      await dialog.getByRole("button", { name: "Yes, delete" }).click();
+    }
+    await expect(dialog.getByRole("alert")).toHaveText("Your sheet changed.");
+    await expect(dialog.getByRole("button", { name: /Yes, delete|Save changes|Delete transaction/ })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close and check history" }).click();
+    await page.locator(".transaction-row").first().click();
+    await expect(dialog.getByRole("button", { name: "Delete transaction" })).toBeEnabled();
+  });
+}
+
+test("rechecks an open confirmation after a focus refresh", async ({ page }) => {
+  await page.getByRole("button", { name: "Recount cash" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Counted total").fill("50");
+  await dialog.getByRole("button", { name: "Save entry" }).click();
+  await page.route("**/api/ledger", route => route.fulfill({
+    json: { ...initial, revision: "changed", balanceCents: 25000 },
+  }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(dialog).toContainText("from $250.00");
+  await dialog.getByRole("button", { name: "Confirm and save" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Your sheet changed");
+  await expect(dialog.getByLabel("Counted total")).toHaveValue("50");
+});
+
 test("does not retry an uncertain deletion", async ({ page }) => {
   let attempts = 0;
   await page.route("**/api/transactions", async route => { attempts++; await route.abort(); });
