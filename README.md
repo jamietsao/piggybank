@@ -6,8 +6,8 @@ TypeScript, and Google Sheets. The spreadsheet is the database.
 The app shows the current balance and history, and records **Add money**,
 **Spend money**, and **Recount cash**. It preserves the existing four-column
 ledger and its balance formulas. There is no link that opens Google Sheets from
-the app. Tap a history row to edit it. Deletion and date-based reordering
-are deferred.
+the app. Tap a history row to edit it or review a deletion. Confirming
+deletion removes the spreadsheet row. Date-based reordering is deferred.
 
 [SPEC.md](SPEC.md) records product behavior, architecture, the spreadsheet schema,
 and future design. [AGENTS.md](AGENTS.md) records the agent working agreements,
@@ -161,6 +161,11 @@ originals. Local development still targets the disposable copy; Preview stays re
   disposable copy, including going back from the negative balance warning.
   Verify the same row changes, formulas survive, and later recounts stop balance
   changes. Change the sheet while editing and check that the save is rejected.
+- [x] **Local deletion on a disposable copy:** the user verified cancellation,
+  deleting a temporary Spend, a historical Add and a recount, including
+  the following running balance formulas.
+- [ ] **Deletion edge cases:** verify a stale selection cannot delete a
+  different entry and a later fixed recount stops balance changes.
 - [ ] **After deploying edits, before correcting older transactions:** review
   both original sheets for physical recounts recorded as adjustments. For each
   confirmed recount, copy its Balance (C) and paste **values only** into the

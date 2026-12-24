@@ -104,7 +104,7 @@ export function Dashboard({ viewer }: { viewer: Viewer }) {
     <footer className="app-footer"><span>A happy little home for your savings.</span><a className="footer-link" href="/privacy">Privacy policy</a></footer>
     {editing && <TransactionDialog edit={editing} action={editing.entry.kind} balanceCents={editing.ledger.balanceCents}
       onClose={() => setEditing(null)} onRefresh={refresh}
-      onSaved={async () => { setStatus("Your changes are saved."); await refresh(); }} />}
+      onSaved={async (deleted) => { setStatus(deleted ? "Your entry was deleted." : "Your changes are saved."); await refresh(); }} />}
     <TransactionDialog action={active} balanceCents={ledger?.balanceCents ?? null} onClose={() => setActive(null)} onRefresh={refresh} onSaved={async () => { setStatus("Your entry is saved."); await refresh(); }} />
   </div>;
 }

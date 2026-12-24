@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, Check, Scale, X } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Check, Scale, Trash2, X } from "lucide-react";
 import { formatMoney, localToday } from "@/lib/money";
 import { validateTransaction } from "@/lib/transactions";
 import type { Action, ApiError, Ledger, LedgerEntry } from "@/lib/types";
-import { planEdit } from "@/lib/edits";
+import { planDeletion, planEdit } from "@/lib/edits";
 
 const titles = { add: "Add a little money", spend: "Record something you spent", recount: "Count what’s in your piggybank" };
 
 export function TransactionDialog({ edit, action, balanceCents, onClose, onSaved, onRefresh }: {
   edit?: { ledger: Ledger; entry: LedgerEntry };
-  action: Action | null; balanceCents: number | null; onClose: () => void; onSaved: () => Promise<void>; onRefresh: () => Promise<void>;
+  action: Action | null; balanceCents: number | null; onClose: () => void; onSaved: (deleted?: boolean) => Promise<void>; onRefresh: () => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const previousAction = useRef<Action | null>(null);
@@ -22,6 +22,9 @@ export function TransactionDialog({ edit, action, balanceCents, onClose, onSaved
   const [date, setDate] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deletion, setDeletion] = useState<ReturnType<typeof planDeletion> | null>(null);
+  const cancelDelete = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (deletion) cancelDelete.current?.focus(); }, [deletion]);
   const [confirming, setConfirming] = useState(false);
   const [uncertain, setUncertain] = useState(false);
 
@@ -60,6 +63,45 @@ export function TransactionDialog({ edit, action, balanceCents, onClose, onSaved
     }
   } catch { /* Preview appears once the fields are valid. */ }
 
+  function reviewDeletion() {
+    if (!edit) return;
+    setError(null);
+    try {
+      setDeletion(planDeletion(edit.ledger, { row: edit.entry.row, revision: edit.ledger.revision }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to delete this entry.");
+    }
+  }
+
+  async function confirmDeletion() {
+    if (!edit || !deletion || submitting.current || uncertain) return;
+    submitting.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/transactions", {
+        method: "DELETE", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ row: edit.entry.row, revision: edit.ledger.revision,
+          expectedBalanceCents: deletion.balance, confirmed: true }),
+        signal: AbortSignal.timeout(25_000),
+      });
+      const result = await response.json() as ApiError & { deleted?: boolean };
+      if (result.uncertain || response.status >= 500) throw new Error();
+      if (!response.ok) {
+        setError(result.error || "Couldn’t delete your entry.");
+        if (result.code === "STALE_EDIT") await onRefresh();
+        return;
+      }
+      if (!result.deleted) throw new Error();
+      onClose();
+      await onSaved(true);
+    } catch {
+      setUncertain(true);
+      setError("We couldn’t confirm the deletion. Close this window and check your history before trying again.");
+      await onRefresh();
+    } finally { submitting.current = false; setSaving(false); }
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (submitting.current || uncertain || balanceCents === null) return;
@@ -96,7 +138,25 @@ export function TransactionDialog({ edit, action, balanceCents, onClose, onSaved
   }
 
   return <dialog ref={dialog} className="transaction-dialog" aria-labelledby={edit ? "edit-transaction-title" : "transaction-title"} onCancel={event => { if (saving) event.preventDefault(); else onClose(); }}>
-    <div className="dialog-top"><span className={`action-symbol ${currentAction}`}><Icon size={24} /></span><button type="button" className="icon-button" aria-label="Close entry" disabled={saving} onClick={onClose}><X size={21} /></button></div>
+    <div className="dialog-top"><span className={`action-symbol ${deletion ? "spend" : currentAction}`}>{deletion ? <Trash2 size={22}/> : <Icon size={24} />}</span><button type="button" className="icon-button" aria-label="Close entry" disabled={saving} onClick={onClose}><X size={21} /></button></div>
+    {deletion ? <>
+      <h2 id="edit-transaction-title">Delete this {deletion.entry.kind === "recount" ? "recount" : "transaction"}?</h2>
+      <div className="delete-summary">
+        <strong>{deletion.entry.description || "Money entry"}</strong>
+        <span>{deletion.entry.date} · {deletion.entry.kind === "recount" ? "Counted " : deletion.entry.kind === "add" ? "Added " : "Spent "}
+          {formatMoney(Math.abs(deletion.entry.amountCents ?? deletion.entry.balanceCents!))}</span>
+      </div>
+      <p className="dialog-description">This removes the saved entry from your spreadsheet. You can’t undo this in Piggybank.</p>
+      <div className="balance-preview"><span>Balance after deletion</span><strong>{formatMoney(deletion.balance)}</strong></div>
+      {deletion.negative && <p className="notice warning">A balance in your history will be below zero.</p>}
+      {error && <div className="notice error" role="alert">{error}</div>}
+      <div className="dialog-actions">
+        {uncertain ? <button className="button secondary" onClick={onClose}>Close and check history</button> : <>
+          <button ref={cancelDelete} className="button secondary" disabled={saving} onClick={() => { setDeletion(null); setError(null); }}>Go back</button>
+          <button className="button delete-confirm" disabled={saving} onClick={confirmDeletion}>{saving ? "Deleting…" : "Yes, delete"}</button>
+        </>}
+      </div>
+    </> : <>
     <h2 id={edit ? "edit-transaction-title" : "transaction-title"}>{edit ? currentAction === "recount" ? "Edit recount" : "Edit transaction" : titles[currentAction]}</h2>
     {!edit && <p className="dialog-description">{currentAction === "recount" ? "Count your cash, then enter the total here. This becomes your new balance." : currentAction === "add" ? "A gift, pocket money, or a job well done." : "What did you use your money for?"}</p>}
     <form onSubmit={submit}>
@@ -122,5 +182,9 @@ export function TransactionDialog({ edit, action, balanceCents, onClose, onSaved
       {error && <div className="notice error" role="alert">{error}</div>}
       {uncertain ? <div className="uncertain-actions"><button type="button" className="button secondary" onClick={onClose}>Close and check history</button><button type="button" className="text-button" onClick={() => { setUncertain(false); setError(null); }}>I checked; this entry wasn’t saved</button></div> : <div className="dialog-actions">{confirming && <button type="button" className="button secondary" disabled={saving} onClick={() => setConfirming(false)}>Go back</button>}<button type="submit" className="button primary" disabled={saving || balanceCents === null || (!!edit && preview?.changed === false)}><Check size={18} />{saving ? "Saving…" : confirming ? "Confirm and save" : edit ? "Save changes" : "Save entry"}</button></div>}
     </form>
+    {edit && !confirming && !uncertain && <button type="button" className="button delete-entry" disabled={saving} onClick={reviewDeletion}>
+      <Trash2 size={16}/>Delete {edit.entry.kind === "recount" ? "recount" : "transaction"}
+    </button>}
+    </>}
   </dialog>;
 }

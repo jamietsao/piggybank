@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { planEdit, validateEdit } from "@/lib/edits";
+import { planEdit, planDeletion, validateDeletion, validateEdit } from "@/lib/edits";
 import type { Ledger } from "@/lib/types";
 
 const ledger: Ledger = {
@@ -11,6 +11,27 @@ const ledger: Ledger = {
   ],
 };
 const draft = { row: 4, action: "spend", description: "Book", amount: "4.00", revision: "v1" };
+
+it("removes a recount by carrying the earlier balance through later spending", () => {
+  const plan = validateDeletion(ledger, { row: 3, revision: "v1", confirmed: true, expectedBalanceCents: 100 });
+  expect(plan.balance).toBe(100);
+  expect(plan.changes).toEqual([{ next: ledger.entries[0], balance: 100 }]);
+});
+
+it("preserves later recounts and previews negative balances", () => {
+  expect(planDeletion(ledger, { ...draft, row: 2 })).toMatchObject({ balance: 600, changes: [] });
+  const entries = ledger.entries.filter(entry => entry.row !== 3);
+  expect(planDeletion({ ...ledger, entries }, { ...draft, row: 2 })).toMatchObject({ balance: -400, negative: true });
+});
+
+it("refuses stale, unconfirmed, mismatched, read-only and last-entry deletes", () => {
+  const confirm = { ...draft, confirmed: true, expectedBalanceCents: 1000 };
+  expect(() => validateDeletion(ledger, draft)).toThrow(/Review/);
+  expect(() => validateDeletion(ledger, { ...confirm, revision: "old" })).toThrow(/changed/);
+  expect(() => validateDeletion(ledger, { ...confirm, expectedBalanceCents: 1 })).toThrow(/Review/);
+  expect(() => validateDeletion({ ...ledger, canWrite: false }, confirm)).toThrow(/read-only/);
+  expect(() => validateDeletion({ ...ledger, entries: ledger.entries.slice(0, 1) }, confirm)).toThrow(/starting balance/);
+});
 
 it("stops changes at a later recount", () => {
   const result = validateEdit(ledger, { ...draft, row: 2, action: "add", amount: "8" });

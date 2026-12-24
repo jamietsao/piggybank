@@ -103,7 +103,7 @@ Google brand/scope verification is a separate status from OAuth audience publish
 
 ### Deferred features
 
-- Deleting transactions and chronological insertion/reordering.
+- Chronological insertion/reordering.
 - Public registration, automatic spreadsheet discovery, and creation for new
   users. See the future-onboarding design below.
 - Offline transaction queues, recurring allowances, categories, savings goals,
@@ -120,6 +120,12 @@ Confirm a changed counted total or an edit producing a negative running
 balance. A single confirmation covers overlapping cases. The preview applies
 the signed difference only until the next recount. Changing a date leaves
 the row in place for this checkpoint.
+
+Delete opens a separate confirmation showing the saved entry and projected
+balance. Going back preserves unsaved edits. Confirming removes the entire
+row, with no in-app undo. Keep at least one entry because a sheet without
+a balance is read-only. Removing a recount resumes the prior balance until
+the next fixed reset. Removing the opening entry starts from zero.
 
 - Home shows the current balance, three money actions, and recent history.
 - History uses reverse spreadsheet row order, not date order. Backdated entries
@@ -232,6 +238,11 @@ calendar date, so storage does not shift it across time zones.
   can still race. One batch updates only changed cells, preserving running
   formulas. A matching literal opening balance tracks its starting amount.
   Unexpected literal balances in the affected chain block amount changes.
+- Deletion rechecks the same revision and projected balance, then batches
+  row removal with repair of the next direct-reference formula. Relative
+  INDEX formulas continue working after the shift. A new opening row uses
+  its own Amount. Unsupported formulas or gaps in the affected running
+  chain block deletion. As with edits, avoid concurrent structural changes.
 - The earlier sanitized reference fixture contains 96 amounts/balances and ends
   at $270.00, including a historical $420 balance reset. Tests place its values
   in the current column order, matching a sheet whose columns have been moved.
@@ -247,7 +258,7 @@ calendar date, so storage does not shift it across time zones.
   targets Vercel; supported Node versions are in `package.json`.
 - `src/components/` contains the dashboard, entry dialog, and Picker boundary.
 - `src/app/api/` handles authentication, ledger reads, connection checks, and
-  appends. Google file targets are resolved server-side.
+  transaction writes. Google file targets are resolved server-side.
 - `src/lib/config.ts` separates account admission from connection resolution.
   `src/lib/sheets.ts` is the Google Sheets adapter; pure ledger, money, and
   transaction logic live alongside it.
@@ -315,6 +326,7 @@ suppresses that referrer and can prevent Picker from loading.
 | `GET /api/ledger` | Read the account's ledger | `Ledger` |
 | `POST /api/transactions` | Validate and append a money entry | `{ saved: true }` |
 | `PATCH /api/transactions` | Edit by row and revision using transaction fields, omitting date to retain historical text | `{ saved: true }` |
+| `DELETE /api/transactions` | Confirm row, revision and projected balance in cents | `{ deleted: true }` |
 | `GET /api/connection` | Obtain short-lived Picker credentials | `{ pickerToken, apiKey, appId }` |
 | `POST /api/connection` | Verify the selected configured file | `{ connected: true }` |
 
@@ -351,7 +363,7 @@ without a separate product decision.
 
 `DEV_DEMO_MODE=true` provides a labeled local preview only when
 `NODE_ENV=development`. Production ignores this flag and requires normal login.
-Demo appends modify fictional in-memory data, never Google Sheets.
+Demo writes modify fictional in-memory data, never Google Sheets.
 
 ## Verification approach
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { validateEdit } from "./edits";
+import { validateDeletion, validateEdit } from "./edits";
 import type { Ledger } from "./types";
 import { localToday } from "./money";
 import { requireConfirmation, type ValidatedTransaction } from "./transactions";
@@ -20,6 +20,16 @@ initial.revision = "initial";
 for (const entry of initial.entries) {
   entry.isoDate = "2026-10-" + entry.date.split("/")[1].padStart(2, "0");
 }
+export function deleteDemo(input: unknown) {
+  const ledger = readDemo();
+  const { entry, changes, balance } = validateDeletion(ledger, input);
+  for (const change of changes) change.next.balanceCents = change.balance;
+  ledger.entries.splice(ledger.entries.indexOf(entry), 1);
+  for (const item of ledger.entries) if (item.row > entry.row) item.row--;
+  ledger.balanceCents = balance;
+  ledger.revision = crypto.randomUUID();
+}
+
 export function editDemo(input: unknown) {
   const ledger = readDemo();
   const { entry, date, description, value, delta, balances, balance, change } = validateEdit(ledger, input);

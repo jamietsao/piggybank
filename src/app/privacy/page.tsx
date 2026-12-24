@@ -19,7 +19,7 @@ export default function PrivacyPage() {
       <section className="privacy-section" aria-labelledby="privacy-data">
         <h2 id="privacy-data">Information the app uses</h2>
         <p>Google sign-in provides your Google account ID and basic profile information, including your email address. Piggybank uses the account ID to check access. A parent configures your display name and the spreadsheet connected to your account.</p>
-        <p>The app reads dates, amounts, balances, and descriptions from that connected spreadsheet. Adding, spending, or recounting money appends a new entry to the same spreadsheet. Saving an edit updates the selected entry in that spreadsheet.</p>
+        <p>The app reads dates, amounts, balances, and descriptions from that connected spreadsheet. Adding, spending, or recounting money appends a new entry to the same spreadsheet. Saving an edit updates the selected entry. Confirming a deletion removes its row from the spreadsheet and updates affected balances.</p>
       </section>
       <section className="privacy-section" aria-labelledby="privacy-use">
         <h2 id="privacy-use">How that information is used</h2>

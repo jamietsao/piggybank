@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { validateEdit } from "./edits";
+import { validateDeletion, validateEdit } from "./edits";
 import { dateSerial } from "./transactions";
 import type { SheetConnection } from "./config";
 import { writesEnabled } from "./config";
@@ -79,6 +79,42 @@ export async function editTransaction(token: string, connection: SheetConnection
       if (rows[item.row - 1].values?.[2]?.userEnteredValue?.formulaValue) continue;
       if (item.row !== 2 || item.amountCents !== item.balanceCents) throw unsupported;
       update(2, { numberValue: value / 100 });
+    }
+  }
+  await googleRequest(token, `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(connection.spreadsheetId)}:batchUpdate`,
+    { method: "POST", body: JSON.stringify({ requests }) }, true);
+}
+
+export async function deleteTransaction(token: string, connection: SheetConnection, input: unknown) {
+  if (!writesEnabled()) throw new AppError("READ_ONLY", "This sheet is read-only.", 403);
+  const { rows, ledger } = await readSnapshot(token, connection);
+  const { entry, previous, changes, reset } = validateDeletion(ledger, input);
+  const { sheetId } = connection;
+  const requests: object[] = [{ deleteDimension: {
+    range: { sheetId, dimension: "ROWS", startIndex: entry.row - 1, endIndex: entry.row },
+  } }];
+  const unsupported = new AppError("INVALID_BALANCE", "Check the rows and formulas in Google Sheets before deleting this entry.", 422);
+  if (entry.kind === "recount" && rows[entry.row - 1].values?.[1]?.userEnteredValue) throw unsupported;
+  if (reset) {
+    const cells = rows[reset.row - 1].values;
+    if (cells?.[1]?.userEnteredValue || cells?.[2]?.userEnteredValue?.numberValue === undefined) throw unsupported;
+  }
+  for (const [offset, { next }] of changes.entries()) {
+    const cells = rows[next.row - 1].values;
+    const formula = cells?.[2]?.userEnteredValue?.formulaValue?.replace(/\s/g, "").toUpperCase();
+    const direct = `=C${next.row - 1}+B${next.row}`;
+    const relative = "=INDEX(C:C,ROW()-1)+INDEX(B:B,ROW())";
+    if (next.row !== entry.row + offset + 1 || next.balanceCents === null ||
+        cells?.[1]?.userEnteredValue?.formulaValue || (formula !== direct && formula !== relative)) throw unsupported;
+    // Sheets shifts subsequent references automatically. Repair the first
+    // surviving formula at its post-delete position in the same batch.
+    if (offset === 0 && (!previous || formula === direct || previous.row !== entry.row - 1)) {
+      const formulaValue = previous ? `=C${previous.row}+B${entry.row}` : `=B${entry.row}`;
+      requests.push({ updateCells: {
+        start: { sheetId, rowIndex: entry.row - 1, columnIndex: 2 },
+        rows: [{ values: [{ userEnteredValue: { formulaValue } }] }],
+        fields: "userEnteredValue",
+      } });
     }
   }
   await googleRequest(token, `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(connection.spreadsheetId)}:batchUpdate`,

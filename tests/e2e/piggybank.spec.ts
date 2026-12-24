@@ -10,9 +10,16 @@ const initial: Ledger = {
 test.beforeEach(async ({ page }) => {
   let ledger = structuredClone(initial);
   ledger.entries[0].isoDate = "2026-10-10";
+  ledger.entries[1].balanceCents = 29000;
   await page.route("**/api/ledger", route => route.fulfill({ json: ledger }));
   await page.route("**/api/transactions", async route => {
     const entry = route.request().postDataJSON() as TransactionInput;
+    if (route.request().method() === "DELETE") {
+      expect(entry).toEqual({ row: 26, revision: "fixture", confirmed: true, expectedBalanceCents: 29000 });
+      ledger.entries.shift();
+      ledger.balanceCents = ledger.entries[0].balanceCents;
+      return route.fulfill({ json: { deleted: true } });
+    }
     const cents = Math.round(Number(entry.amount) * 100);
     const signed = entry.action === "spend" ? -cents : cents;
     if (route.request().method() === "PATCH") {
@@ -27,6 +34,36 @@ test.beforeEach(async ({ page }) => {
   });
   await page.goto("/");
   await expect(page.getByLabel("Current balance")).toContainText("$270.00");
+});
+
+test("reviews the saved row, cancels without losing edits and confirms deletion", async ({ page }) => {
+  await page.locator(".transaction-row").first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Description").fill("Unsaved");
+  const remove = dialog.getByRole("button", { name: "Delete transaction" });
+  await remove.click();
+  await expect(dialog).toContainText("A new book");
+  await expect(dialog).toContainText("Spent $20.00");
+  await expect(dialog).toContainText("$290.00");
+  await dialog.getByRole("button", { name: "Go back" }).click();
+  await expect(dialog.getByLabel("Description")).toHaveValue("Unsaved");
+  await remove.click();
+  await dialog.getByRole("button", { name: "Yes, delete" }).click();
+  await expect(page.locator(".history-count")).toContainText("24 entries");
+  await expect(page.getByLabel("Current balance")).toContainText("$290.00");
+  await expect(page.locator(".transaction-row").first()).toContainText("Earlier entry 1");
+  await expect(page.getByText("Your entry was deleted.")).toBeVisible();
+});
+
+test("does not retry an uncertain deletion", async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/api/transactions", async route => { attempts++; await route.abort(); });
+  await page.locator(".transaction-row").first().click();
+  await page.getByRole("button", { name: "Delete transaction" }).click();
+  await page.getByRole("button", { name: "Yes, delete" }).click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("check your history");
+  await expect(page.getByRole("button", { name: "Yes, delete" })).toHaveCount(0);
+  expect(attempts).toBe(1);
 });
 
 test("edits in place and requires confirmation for switching types", async ({ page }) => {

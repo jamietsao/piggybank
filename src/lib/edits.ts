@@ -2,7 +2,7 @@ import { AppError } from "./errors";
 import { validateTransaction } from "./transactions";
 import type { Ledger } from "./types";
 
-export function planEdit(ledger: Ledger, input: unknown) {
+function findEntry(ledger: Ledger, input: unknown) {
   if (!ledger.canWrite || ledger.balanceCents === null) {
     throw new AppError("READ_ONLY", ledger.problem || "This sheet is read-only.", 403);
   }
@@ -12,6 +12,11 @@ export function planEdit(ledger: Ledger, input: unknown) {
   if (!data || !entry || !ledger.revision || data.revision !== ledger.revision) {
     throw new AppError("STALE_EDIT", "Your sheet changed. Close this window and reopen the entry to review it.", 409);
   }
+  return { data, entry, index, currentBalance: ledger.balanceCents };
+}
+
+export function planEdit(ledger: Ledger, input: unknown) {
+  const { data, entry, index, currentBalance } = findEntry(ledger, input);
   // An omitted date keeps the original cell, including historical text ranges.
   const change = validateTransaction({ ...data, date: data.date === undefined ? "1900-01-01" : data.date });
   const recount = entry.kind === "recount";
@@ -30,7 +35,7 @@ export function planEdit(ledger: Ledger, input: unknown) {
   const negative = delta !== 0 && balances.some(item => item.balanceCents !== null && item.balanceCents + delta < 0);
   const switched = entry.kind !== change.action;
   const needsConfirmation = switched || negative || (recount && delta !== 0);
-  const balance = ledger.balanceCents + (first === 0 ? delta : 0);
+  const balance = currentBalance + (first === 0 ? delta : 0);
   return { entry, change, date, description, value, delta, changed, balances, negative, switched, needsConfirmation, balance };
 }
 
@@ -41,4 +46,40 @@ export function validateEdit(ledger: Ledger, input: unknown) {
     throw new AppError("CONFIRMATION_REQUIRED", "Review the balance and confirm this change.", 409);
   }
   return edit;
+}
+
+export function planDeletion(ledger: Ledger, input: unknown) {
+  const { entry, index, currentBalance } = findEntry(ledger, input);
+  if (ledger.entries.length === 1) {
+    throw new AppError("LAST_ENTRY", "Keep one entry so your sheet has a starting balance. You can edit it instead.");
+  }
+  const previous = ledger.entries[index + 1];
+  let balance = previous ? previous.balanceCents : 0;
+  if (balance === null || entry.balanceCents === null) {
+    throw new AppError("INVALID_BALANCE", "Check the balances in Google Sheets before deleting this entry.");
+  }
+  const changes = [];
+  let reset;
+  let negative = balance < 0;
+  for (let i = index - 1; i >= 0; i--) {
+    const next = ledger.entries[i];
+    if (next.kind === "recount") {
+      reset = next;
+      balance = currentBalance;
+      break;
+    }
+    balance += next.amountCents!;
+    if (balance < 0) negative = true;
+    changes.push({ next, balance });
+  }
+  return { entry, previous, changes, balance, negative, reset };
+}
+
+export function validateDeletion(ledger: Ledger, input: unknown) {
+  const plan = planDeletion(ledger, input);
+  const data = input as Record<string, unknown>;
+  if (data.confirmed !== true || data.expectedBalanceCents !== plan.balance) {
+    throw new AppError("CONFIRMATION_REQUIRED", "Review the new balance before deleting this entry.", 409);
+  }
+  return plan;
 }
