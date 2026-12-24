@@ -22,13 +22,14 @@ database, separate registration system, or copied financial ledger.
 
 Implemented: responsive balance/history screens, Google OAuth, file-specific
 spreadsheet authorization, account isolation, Add money, Spend money, Recount
-cash, confirmations, error handling, and automated tests. A local preview uses
-clearly marked fictional data.
+cash, confirmations, error handling, and automated tests. Editing, deletion
+and chronological placement have passed primary local checks on a disposable
+copy. Hosted verification of these changes remains pending.
 
-As of 2026-10-12, type checking, the production build, 63 unit/integration tests,
-and 24 browser checks have passed. Browser checks cover phone and tablet sizes
-in Chromium and a phone configuration in WebKit with mocked APIs. These are
-not proof of real Google authorization or execution of formulas in Google Sheets.
+Browser tests cover phone and tablet sizes in Chromium and a phone configuration
+in WebKit. Most use intercepted requests. A separate local ordering test uses
+the real handlers and fictional in-memory ledger. See the README checklist for
+live Google authorization and formula checks.
 
 Local Google credentials are configured. Live Google sign-in has succeeded for
 one configured account in desktop Chrome, and the live Picker dialog renders
@@ -103,8 +104,6 @@ Google brand/scope verification is a separate status from OAuth audience publish
 
 ### Deferred features
 
-- Editing and deleting transactions in the app; corrections currently happen
-  in Google Sheets.
 - Public registration, automatic spreadsheet discovery, and creation for new
   users. See the future-onboarding design below.
 - Offline transaction queues, recurring allowances, categories, savings goals,
@@ -114,9 +113,27 @@ Google brand/scope verification is a separate status from OAuth audience publish
 
 ### Balance and history
 
+Tap a writable history row to edit it. Save changes is disabled
+until a value changes. Preserve unmodified date text, including ranges.
+Add and Spend can switch with confirmation. Recounts stay recounts.
+Confirm a changed counted total or an edit producing a negative running
+balance. A single confirmation covers overlapping cases. The preview applies
+the signed difference only until the next recount. Moving across a recount
+recalculates the affected balances in their new order. Moving a recount
+requires confirmation even when the counted total stays the same.
+
+Delete opens a separate confirmation showing the saved entry and projected
+balance. Going back preserves unsaved edits. Confirming removes the entire
+row, with no in-app undo. Keep at least one entry because a sheet without
+a balance is read-only. Removing a recount resumes the prior balance until
+the next fixed reset. Removing the opening entry starts from zero.
+
 - Home shows the current balance, three money actions, and recent history.
-- History uses reverse spreadsheet row order, not date order. Backdated entries
-  do not move earlier rows or change the ledger's physical ordering.
+- History shows spreadsheet rows newest first. New and redated entries go
+  after others on the same day. Any saved edit can reposition a misplaced
+  entry. Same-day edits preserve relative order. No bulk sort is performed.
+- Order by calendar dates from Sheets serials, ISO dates and US date text
+  (two-digit years use 2000–2099). Skip unrecognized dates as ordering anchors.
 - Show 20 entries initially, with “Show more” in increments of 20. The server
   currently loads the full ledger; this is client-side presentation, not API
   pagination.
@@ -135,9 +152,9 @@ Google brand/scope verification is a separate status from OAuth audience publish
 
 | Action | User input | Spreadsheet effect | Confirmation |
 | --- | --- | --- | --- |
-| Add money | Positive amount, description, date | Append positive Amount and running Balance formula | No special confirmation |
-| Spend money | Positive amount, description, date | Append negative Amount and running Balance formula | Warn and allow confirmation if balance would be negative |
-| Recount cash | Nonnegative counted total, date, optional note | Append blank Amount and literal Balance reset | Always confirm the change from the current balance |
+| Add money | Positive amount, description, date | Positive Amount and running Balance formula | Confirm if inserting produces a negative historical balance |
+| Spend money | Positive amount, description, date | Negative Amount and running Balance formula | Warn and allow confirmation if balance would be negative |
+| Recount cash | Nonnegative counted total, date, optional note | Blank Amount and literal Balance reset | Always confirm the counted total |
 
 All actions default the date to the device's local calendar date. New dates must
 be valid `YYYY-MM-DD` dates from 1900-01-01 through 9999-12-31; backdating is
@@ -191,7 +208,7 @@ It is not the sum of Amount: historical recounts deliberately reset the balance.
 Formatting-only rows are ignored. A missing or formula-error balance in the
 latest populated row blocks writes; do not silently fall back to an older balance.
 
-Append a complete row in one `spreadsheets.batchUpdate` / `appendCells` request.
+For entries at the end, append a complete row in one `spreadsheets.batchUpdate` / `appendCells` request.
 Google selects the appended row on the server. Ordinary app entries use:
 
 ```text
@@ -206,12 +223,17 @@ calendar date, so storage does not shift it across time zones.
 
 ### Compatibility and limitations
 
+- Backdated inserts and moves use the current revision and one batch of
+  `insertDimension` or `moveDimension` and cell updates. Repair changed
+  balance dependencies, using the opening Amount for the first ordinary
+  row. Keep fixed recounts intact. Reject gaps and unsupported formulas
+  in the affected chain. The same read/write race as deletion applies.
 - Keep the tab dedicated to ledger entries. `appendCells` appends after the last
   row with data anywhere in the tab; unrelated data below the ledger or in other
   columns could move the append point. Put summaries on another tab.
 - When adding ordinary rows directly in Sheets, maintain the Balance formula.
-  The app does not repair spreadsheet formulas or propagate them into manually
-  added rows.
+  Structural operations reconnect affected formulas. They do not repair
+  unrelated data or automatically convert old adjustments into recounts.
 - Changes before a literal recount reset do not affect balances after that reset.
   Deleting a row directly in Sheets can break existing formula references.
 - Sheets reads and appends are separate operations, without a compare-and-swap
@@ -219,9 +241,18 @@ calendar date, so storage does not shift it across time zones.
   formulas; a concurrent edit after the confirmation read can still change the
   balance used by a save. Exact confirmation amounts are not guaranteed during
   simultaneous recounts, confirmations, or structural spreadsheet edits.
-- Ledger entry `row` is the current row number for display/keying, not a stable
-  transaction ID. Future editing/deletion needs an explicit row-identity and
-  concurrency design.
+- Edits identify a row within a snapshot. The server compares a revision of
+  the configured sheet, tab and A–D contents against a fresh read. A mismatch
+  requires reopening the entry. A new entry awaiting confirmation must be
+  reviewed again if the sheet revision changes. A concurrent change between read and write
+  can still race. One batch updates only changed cells, preserving running
+  formulas. A matching literal opening balance tracks its starting amount.
+  Unexpected literal balances in the affected chain block amount changes.
+- Deletion rechecks the same revision and projected balance, then batches
+  row removal with repair of the next direct-reference formula. Relative
+  INDEX formulas continue working after the shift. A new opening row uses
+  its own Amount. Unsupported formulas or gaps in the affected running
+  chain block deletion. As with edits, avoid concurrent structural changes.
 - The earlier sanitized reference fixture contains 96 amounts/balances and ends
   at $270.00, including a historical $420 balance reset. Tests place its values
   in the current column order, matching a sheet whose columns have been moved.
@@ -237,7 +268,7 @@ calendar date, so storage does not shift it across time zones.
   targets Vercel; supported Node versions are in `package.json`.
 - `src/components/` contains the dashboard, entry dialog, and Picker boundary.
 - `src/app/api/` handles authentication, ledger reads, connection checks, and
-  appends. Google file targets are resolved server-side.
+  transaction writes. Google file targets are resolved server-side.
 - `src/lib/config.ts` separates account admission from connection resolution.
   `src/lib/sheets.ts` is the Google Sheets adapter; pure ledger, money, and
   transaction logic live alongside it.
@@ -303,7 +334,9 @@ suppresses that referrer and can prevent Picker from loading.
 | `GET /api/auth/callback` | Verify authorization and establish login | Redirect to home |
 | `POST /api/auth/logout` | Clear session | Redirect to home |
 | `GET /api/ledger` | Read the account's ledger | `Ledger` |
-| `POST /api/transactions` | Validate and append a money entry | `{ saved: true }` |
+| `POST /api/transactions` | Validate and insert or append a money entry | `{ saved: true }` |
+| `PATCH /api/transactions` | Edit by row and revision using transaction fields, omitting date to retain historical text | `{ saved: true }` |
+| `DELETE /api/transactions` | Confirm row, revision and projected balance in cents | `{ deleted: true }` |
 | `GET /api/connection` | Obtain short-lived Picker credentials | `{ pickerToken, apiKey, appId }` |
 | `POST /api/connection` | Verify the selected configured file | `{ connected: true }` |
 
@@ -311,6 +344,7 @@ Transaction JSON matches the shared type in `src/lib/types.ts`:
 
 ```ts
 type TransactionInput = {
+  revision?: string; // Required for historical insertion
   action: "add" | "spend" | "recount";
   amount: string; // Positive unsigned decimal text; recount may be zero
   description: string;
@@ -320,7 +354,7 @@ type TransactionInput = {
 };
 ```
 
-`Ledger` contains `balanceCents: number | null`, reverse-row-ordered `entries`,
+`Ledger` contains a snapshot `revision`, `balanceCents: number | null`, reverse-row-ordered `entries`,
 `canWrite`, and `problem: string | null`. Each entry has `row`, displayed `date`,
 `description`, nullable `amountCents`/`balanceCents`, and `kind`. A blank/non-numeric
 amount is displayed as a recount; supported balance resets should use blank Amount.
@@ -340,7 +374,7 @@ without a separate product decision.
 
 `DEV_DEMO_MODE=true` provides a labeled local preview only when
 `NODE_ENV=development`. Production ignores this flag and requires normal login.
-Demo appends modify fictional in-memory data, never Google Sheets.
+Demo writes modify fictional in-memory data, never Google Sheets.
 
 ## Verification approach
 

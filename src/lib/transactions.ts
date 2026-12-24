@@ -3,6 +3,7 @@ import { parseMoney } from "./money";
 import type { Action } from "./types";
 
 export type ValidatedTransaction = {
+  revision?: string;
   action: Action;
   cents: number;
   description: string;
@@ -14,7 +15,7 @@ export type ValidatedTransaction = {
 export function validateTransaction(input: unknown): ValidatedTransaction {
   if (!input || typeof input !== "object") throw new AppError("INVALID_INPUT", "Check your entry and try again.");
   const value = input as Record<string, unknown>;
-  if (!["add", "spend", "recount"].includes(String(value.action))) throw new AppError("INVALID_ACTION", "Choose how your money changed.");
+  if (typeof value.action !== "string" || !["add", "spend", "recount"].includes(value.action)) throw new AppError("INVALID_ACTION", "Choose how your money changed.");
   const action = value.action as Action;
   const cents = parseMoney(value.amount, action === "recount");
   const description = typeof value.description === "string" ? value.description.trim() : "";
@@ -29,7 +30,9 @@ export function validateTransaction(input: unknown): ValidatedTransaction {
   if (value.expectedBalanceCents !== undefined && !Number.isSafeInteger(value.expectedBalanceCents)) {
     throw new AppError("INVALID_INPUT", "Refresh your balance and try again.");
   }
-  return { action, cents, description: description || "Recounted cash", date, confirmed: value.confirmed === true, expectedBalanceCents: value.expectedBalanceCents as number | undefined };
+  return { action, cents, description: description || "Recounted cash", date, confirmed: value.confirmed === true,
+    revision: typeof value.revision === "string" ? value.revision : undefined,
+    expectedBalanceCents: value.expectedBalanceCents as number | undefined };
 }
 
 export function requireConfirmation(transaction: ValidatedTransaction, balanceCents: number): void {

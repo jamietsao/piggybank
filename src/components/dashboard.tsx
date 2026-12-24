@@ -6,7 +6,8 @@ import { Brand } from "./brand";
 import { TransactionDialog } from "./transaction-dialog";
 import { chooseSpreadsheet } from "./sheet-picker";
 import { formatMoney } from "@/lib/money";
-import type { Action, ApiError, Ledger, Viewer } from "@/lib/types";
+import type { Action, ApiError, Ledger, LedgerEntry, Viewer } from "@/lib/types";
+import { ChevronRight } from "lucide-react";
 
 export function Dashboard({ viewer }: { viewer: Viewer }) {
   const [ledger, setLedger] = useState<Ledger | null>(null);
@@ -14,6 +15,7 @@ export function Dashboard({ viewer }: { viewer: Viewer }) {
   const [error, setError] = useState<ApiError | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [active, setActive] = useState<Action | null>(null);
+  const [editing, setEditing] = useState<{ ledger: Ledger; entry: LedgerEntry } | null>(null);
   const [visible, setVisible] = useState(20);
   const [connecting, setConnecting] = useState(false);
   const requestId = useRef(0);
@@ -80,12 +82,29 @@ export function Dashboard({ viewer }: { viewer: Viewer }) {
       <section className="history" aria-labelledby="history-title"><div className="section-heading"><div><h2 id="history-title">The little ins & outs</h2><p>Your money’s story, one entry at a time.</p></div><span className="history-count">{ledger ? `${ledger.entries.length} ${ledger.entries.length === 1 ? "entry" : "entries"}` : ""}</span></div>
         {!ledger && loading ? <div className="history-loading" aria-label="Loading transactions">{[0, 1, 2].map(value => <div className="skeleton history-skeleton" key={value} />)}</div> : ledger?.entries.length ? <><ul className="transaction-list">{ledger.entries.slice(0, visible).map(entry => {
           const Icon = entry.kind === "recount" ? Scale : entry.kind === "spend" ? ArrowUpRight : ArrowDownLeft;
-          return <li className="transaction-row" key={entry.row}><span className={`transaction-icon ${entry.kind}`}><Icon size={19} /></span><div className="transaction-details"><strong>{entry.description || (entry.kind === "recount" ? "Balance reset" : "Money entry")}</strong><span>{entry.date || "No date recorded"}{entry.kind === "recount" && <span className="recount-tag">RECOUNT</span>}</span></div><div className="transaction-money"><strong className={entry.kind === "add" ? "money-in" : ""}>{entry.amountCents === null ? "Balance set" : `${entry.amountCents >= 0 ? "+" : "−"}${formatMoney(Math.abs(entry.amountCents))}`}</strong><span>{entry.balanceCents === null ? "Balance unavailable" : `${formatMoney(entry.balanceCents)} balance`}</span></div></li>;
+          return <li key={entry.row}>
+            <button className="transaction-row" disabled={!canWrite || entry.balanceCents === null}
+              aria-haspopup="dialog" onClick={() => { setStatus(null); setEditing({ ledger, entry }); }}>
+              <span className={`transaction-icon ${entry.kind}`}><Icon size={19} /></span>
+              <span className="transaction-details">
+                <strong>{entry.description || (entry.kind === "recount" ? "Balance reset" : "Money entry")}</strong>
+                <span>{entry.date || "No date recorded"}{entry.kind === "recount" && <span className="recount-tag">RECOUNT</span>}</span>
+              </span>
+              <span className="transaction-money">
+                <strong className={entry.kind === "add" ? "money-in" : ""}>{entry.amountCents === null ? "Balance set" : `${entry.amountCents >= 0 ? "+" : "−"}${formatMoney(Math.abs(entry.amountCents))}`}</strong>
+                <span>{entry.balanceCents === null ? "Balance unavailable" : `${formatMoney(entry.balanceCents)} balance`}</span>
+              </span>
+              {ledger.canWrite && entry.balanceCents !== null && <ChevronRight aria-hidden size={16} />}
+            </button>
+          </li>;
         })}</ul>{visible < ledger.entries.length && <button className="show-more" onClick={() => setVisible(value => value + 20)}>Show more <ChevronDown size={16} /></button>}</> : <div className="empty-state"><Sparkles size={27} /><p>{error ? "Your entries will appear here once we can load your sheet." : "Your money’s story starts here."}</p></div>}
       </section>
       <div className="bottom-note"><PiggyBank size={19} /><span>Big dreams start with small savings.</span></div>
     </main>
     <footer className="app-footer"><span>A happy little home for your savings.</span><a className="footer-link" href="/privacy">Privacy policy</a></footer>
-    <TransactionDialog action={active} balanceCents={ledger?.balanceCents ?? null} onClose={() => setActive(null)} onRefresh={refresh} onSaved={async () => { setStatus("Your entry is saved."); await refresh(); }} />
+    {editing && <TransactionDialog edit={editing} action={editing.entry.kind} balanceCents={editing.ledger.balanceCents}
+      onClose={() => setEditing(null)} onRefresh={refresh}
+      onSaved={async (deleted) => { setStatus(deleted ? "Your entry was deleted." : "Your changes are saved."); await refresh(); }} />}
+    <TransactionDialog ledger={ledger} action={active} balanceCents={ledger?.balanceCents ?? null} onClose={() => setActive(null)} onRefresh={refresh} onSaved={async () => { setStatus("Your entry is saved."); await refresh(); }} />
   </div>;
 }

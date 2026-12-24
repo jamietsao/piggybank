@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-import { appendTransaction, googleRequest, readSheet } from "@/lib/sheets";
+import { appendTransaction, deleteTransaction, editTransaction, googleRequest, readSheet } from "@/lib/sheets";
 import { validateTransaction } from "@/lib/transactions";
 
 const connection = { googleSub: "child-one", displayName: "One", spreadsheetId: "sheet-one", sheetId: 0 };
@@ -11,12 +11,59 @@ const rows = [
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => { vi.stubGlobal("fetch", fetchMock); vi.stubEnv("ENABLE_SHEET_WRITES", "true"); fetchMock.mockReset(); });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
-function successfulRead(title = "Kid's savings") {
+function successfulRead(title = "Kid's savings", rowData: unknown[] = rows) {
   fetchMock.mockResolvedValueOnce(Response.json({ sheets: [{ properties: { sheetId: 0, title } }] }));
-  fetchMock.mockResolvedValueOnce(Response.json({ sheets: [{ data: [{ rowData: rows }] }] }));
+  fetchMock.mockResolvedValueOnce(Response.json({ sheets: [{ data: [{ rowData }] }] }));
 }
 
 describe("Google Sheets integration", () => {
+  it.each(["=C3+B4", "=INDEX(C:C,ROW()-1)+INDEX(B:B,ROW())", "=42"])("deletes safely before %s", async formulaValue => {
+    const numberCell = (numberValue: number) => ({ effectiveValue: { numberValue }, userEnteredValue: { numberValue } });
+    const history = [...rows, { values: [{}, {}, numberCell(300)] },
+      { values: [{}, numberCell(-5), { effectiveValue: { numberValue: 295 }, userEnteredValue: { formulaValue } }] }];
+    successfulRead("Cash", history);
+    const { revision } = await readSheet("token", connection);
+    successfulRead("Cash", history);
+    fetchMock.mockResolvedValueOnce(Response.json({ replies: [{}] }));
+    const result = deleteTransaction("token", connection, { revision, row: 3, confirmed: true, expectedBalanceCents: 26500, spreadsheetId: "other" });
+    if (formulaValue === "=42") {
+      await expect(result).rejects.toMatchObject({ code: "INVALID_BALANCE" });
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      return;
+    }
+    await result;
+    const [url, init] = fetchMock.mock.calls[4];
+    expect(url).toBe("https://sheets.googleapis.com/v4/spreadsheets/sheet-one:batchUpdate");
+    const { requests } = JSON.parse(String(init?.body));
+    expect(requests[0]).toEqual({ deleteDimension: { range: { sheetId: 0, dimension: "ROWS", startIndex: 2, endIndex: 3 } } });
+    if (formulaValue === "=C3+B4") {
+      expect(requests[1].updateCells).toMatchObject({ start: { rowIndex: 2, columnIndex: 2 },
+        rows: [{ values: [{ userEnteredValue: { formulaValue: "=C2+B3" } }] }] });
+    } else expect(requests).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+  const edit = { row: 2, action: "add", amount: "270", description: "=literal", spreadsheetId: "untrusted" };
+  it("edits just the note on the configured sheet, preserving historical dates", async () => {
+    successfulRead();
+    const { revision } = await readSheet("token", connection);
+    successfulRead();
+    fetchMock.mockResolvedValueOnce(Response.json({ replies: [{}] }));
+    await editTransaction("token", connection, { ...edit, revision });
+    const [url, init] = fetchMock.mock.calls[4];
+    expect(url).toBe("https://sheets.googleapis.com/v4/spreadsheets/sheet-one:batchUpdate");
+    expect(JSON.parse(String(init?.body)).requests).toEqual([{ updateCells: {
+      start: { sheetId: 0, rowIndex: 1, columnIndex: 3 },
+      rows: [{ values: [{ userEnteredValue: { stringValue: "=literal" } }] }],
+      fields: "userEnteredValue",
+    } }]);
+  });
+  it("blocks stale edits and read-only edits before writing", async () => {
+    successfulRead();
+    await expect(editTransaction("token", connection, { ...edit, revision: "stale" })).rejects.toMatchObject({ code: "STALE_EDIT" });
+    vi.stubEnv("ENABLE_SHEET_WRITES", "false");
+    await expect(editTransaction("token", connection, edit)).rejects.toMatchObject({ code: "READ_ONLY" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
   it("resolves the configured tab from metadata and escapes its actual title", async () => {
     successfulRead();
     expect((await readSheet("token", connection)).balanceCents).toBe(27000);

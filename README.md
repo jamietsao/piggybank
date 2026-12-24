@@ -6,7 +6,9 @@ TypeScript, and Google Sheets. The spreadsheet is the database.
 The app shows the current balance and history, and records **Add money**,
 **Spend money**, and **Recount cash**. It preserves the existing four-column
 ledger and its balance formulas. There is no link that opens Google Sheets from
-the app, and no in-app editing or deletion yet.
+the app. Tap a history row to edit it or review a deletion. Confirming
+deletion removes the spreadsheet row. New and edited entries are placed by
+date. An edit can move a previously misplaced entry, even a description fix.
 
 [SPEC.md](SPEC.md) records product behavior, architecture, the spreadsheet schema,
 and future design. [AGENTS.md](AGENTS.md) records the agent working agreements,
@@ -153,6 +155,32 @@ originals. Local development still targets the disposable copy; Preview stays re
 - [x] **Safari usability:** confirm the balance/history fit the screen and
   refresh and returning to the app work; user review passed.
 - [ ] **History details:** check older entries, date ranges, and recount markers.
+- [x] **Local edits on a disposable copy:** the user verified description and
+  amount and date changes, switching Add to Spend, editing a converted recount,
+  and seeing the negative balance warning.
+- [ ] **Remaining local edit checks:** check unchanged Save and cancel on the
+  disposable copy, including going back from the negative balance warning.
+  Verify the same row changes, formulas survive, and later recounts stop balance
+  changes. Change the sheet while editing and check that the save is rejected.
+- [x] **Local deletion on a disposable copy:** the user verified cancellation,
+  deleting a temporary Spend, a historical Add and a recount, including
+  the following running balance formulas.
+- [ ] **Deletion edge cases:** verify a stale selection cannot delete a
+  different entry and a later fixed recount stops balance changes.
+- [x] **Ordering on a disposable copy:** the user verified backdated insertion,
+  moving earlier and later, correcting a misplaced entry via description,
+  inserting a backdated recount, and moving an entry to an earlier date
+  across that reset with same-day ordering and the fixed total preserved.
+- [ ] **Hosted review:** after local approval, check editing, deletion and
+  date placement on a disposable copy in mobile Safari. Keep synthetic
+  entries off both original sheets.
+- [ ] **After deploying edits, before correcting older transactions:** review
+  both original sheets for physical recounts recorded as adjustments. For each
+  confirmed recount, copy its Balance (C) and paste **values only** into the
+  same cell before clearing Amount (B). Verify the counted total and current
+  balance are unchanged and Piggybank shows the recount after refresh.
+  - [ ] Older daughter's sheet reviewed
+  - [ ] Younger daughter's sheet reviewed
 - [x] **External edits:** the user confirmed that direct spreadsheet updates
   and row deletions appear in the app after automatic refresh.
 - [x] **Second-account access:** Google sign-in succeeded on the user's phone;
@@ -259,8 +287,11 @@ npm run test:e2e
   checks, file resolution, write requests, and uncertain saves.
 - Playwright checks phone/tablet layouts and WebKit phone flows, history,
   additions, overspending confirmation, zero recounts, failed drafts, repeated
-  taps, and invalid balances. It uses fictional data and mocked API responses;
-  it does **not** authenticate to Google or modify real Sheets.
+  taps, edits, deletion, date ordering, stale confirmations and invalid
+  balances. Browser tests use mocked responses except for one phone test
+  that exercises the local handlers against fictional in-memory data.
+  This shared demo test skips the other two projects. Browser tests do
+  **not** authenticate to Google or modify real Sheets.
 - `tests/fixtures/reference-balances.json` and
   `tests/fixtures/notes-ledger-balances.json` contain only amounts and balances
   from the provided test copies. Names, dates, and notes are omitted.

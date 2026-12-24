@@ -65,7 +65,17 @@ button, a { touch-action: manipulation; }
 .history-count { font-size: 10px; white-space: nowrap; color: var(--muted); border: 1px solid var(--line); padding: 6px 9px; border-radius: 7px; }
 .transaction-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); overflow: hidden; }
 .transaction-row { display: flex; align-items: center; gap: 14px; min-height: 83px; padding: 18px 23px; }
-.transaction-row + .transaction-row { border-top: 1px solid #edf0e7; }
+.transaction-list li + li { border-top: 1px solid #edf0e7; }
+.transaction-row { width: 100%; text-align: left; background: transparent; border: 0; }
+.transaction-row:disabled { opacity: 1; cursor: default; }
+.transaction-row:focus-visible { outline-offset: -4px; }
+.transaction-row:enabled:hover { background: #f6f8f1; }
+.transaction-row > svg { flex-shrink: 0; color: var(--muted); }
+.edit-kind { display: flex; gap: 4px; padding: 4px; background: #eef0e7; border-radius: 14px; margin-top: 16px; }
+.edit-kind button { flex: 1; border: none; background: transparent; gap: 5px; }
+.edit-kind [aria-pressed=true] { background: var(--paper); box-shadow: 0 1px 4px #263b2822; }
+.edit-kind [aria-pressed=true].add { color: #446339; }
+.edit-kind [aria-pressed=true].spend { color: #974431; }
 .transaction-icon { display: inline-flex; align-items: center; justify-content: center; width: 37px; height: 37px; border-radius: 12px; flex-shrink: 0; }
 .transaction-details { flex: 1; min-width: 0; }
 .transaction-details strong { font-size: 13px; font-weight: 550; display: block; overflow-wrap: anywhere; line-height: 1.5; }
@@ -118,6 +128,18 @@ input::placeholder { color: #a3aa9b; }
 .balance-preview strong { font-size: 16px; font-variant-numeric: tabular-nums; }
 .dialog-actions { display: flex; gap: 10px; margin-top: 20px; }
 .dialog-actions .button { flex: 1; min-height: 49px; }
+.delete-entry { width: 100%; margin-top: 10px; background: transparent; color: #983e30; }
+.delete-entry:hover { background: #fbece6; }
+.delete-confirm { background: #a74131; color: white; }
+.delete-confirm:hover { background: #893126; }
+.delete-summary { display: grid; gap: 6px; margin: 18px 0; overflow-wrap: anywhere; font-size: 15px; }
+.delete-summary span { color: var(--muted); font-size: 13px; }
+.transaction-dialog { overscroll-behavior: contain; }
+.transaction-dialog .button { padding-inline: 10px; }
+.transaction-dialog .edit-kind button { padding-inline: 6px; }
+.transaction-dialog input[type=date] { min-width: 0; }
+.transaction-dialog .balance-preview strong { white-space: nowrap; }
+body:has(.transaction-dialog[open]) { overflow: hidden; }
 .uncertain-actions { display: flex; flex-direction: column; gap: 8px; }
 .landing { text-align: center; max-width: 670px; width: calc(100% - 48px); margin: 0 auto; padding: 65px 0 55px; flex: 1; }
 .landing .eyebrow { display: flex; justify-content: center; align-items: center; gap: 8px; }
@@ -198,5 +220,21 @@ input::placeholder { color: #a3aa9b; }
   .landing h1 { letter-spacing: -1.4px; }
   .landing-description { font-size: 13px; }
   .header-tag { display: none; }
+}
+@media (max-height: 740px), (max-width: 360px) {
+  .transaction-dialog { padding: 16px 18px; max-height: calc(100dvh - 16px); }
+  .dialog-top { margin-bottom: 6px; }
+  .transaction-dialog h2 { font-size: 21px; }
+  .transaction-dialog label { margin: 12px 0 5px; }
+  .transaction-dialog .amount-input input { height: 56px; font-size: 27px; }
+  .amount-input > span { top: 11px; }
+  .edit-kind, .dialog-actions { margin-top: 12px; }
+  .balance-preview { margin: 14px 0; padding: 11px 12px; }
+  .delete-entry { margin-top: 5px; }
+}
+@media (max-width: 360px) {
+  .edit-kind button svg { display: none; }
+  .transaction-dialog .button { font-size: 12px; }
+  .transaction-dialog .balance-preview { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
