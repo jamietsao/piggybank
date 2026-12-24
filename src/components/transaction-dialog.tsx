@@ -6,10 +6,12 @@ import { formatMoney, localToday } from "@/lib/money";
 import { validateTransaction } from "@/lib/transactions";
 import type { Action, ApiError, Ledger, LedgerEntry } from "@/lib/types";
 import { planDeletion, planEdit } from "@/lib/edits";
+import { planOrder, type OrderPlan } from "@/lib/ordering";
 
 const titles = { add: "Add a little money", spend: "Record something you spent", recount: "Count what’s in your piggybank" };
 
-export function TransactionDialog({ edit, action, balanceCents, onClose, onSaved, onRefresh }: {
+export function TransactionDialog({ edit, ledger, action, balanceCents, onClose, onSaved, onRefresh }: {
+  ledger?: Ledger | null;
   edit?: { ledger: Ledger; entry: LedgerEntry };
   action: Action | null; balanceCents: number | null; onClose: () => void; onSaved: (deleted?: boolean) => Promise<void>; onRefresh: () => Promise<void>;
 }) {
@@ -48,18 +50,21 @@ export function TransactionDialog({ edit, action, balanceCents, onClose, onSaved
 
   const currentAction = (edit ? kind : action) || previousAction.current || "add";
   const Icon = currentAction === "add" ? ArrowDownLeft : currentAction === "spend" ? ArrowUpRight : Scale;
-  const draft = { action: currentAction, amount, description, date, confirmed: confirming, expectedBalanceCents: balanceCents };
+  const draft = { action: currentAction, amount, description, date, confirmed: confirming, expectedBalanceCents: balanceCents, revision: ledger?.revision };
   const input = edit ? { ...draft, row: edit.entry.row, revision: edit.ledger.revision,
     date: date || (edit.entry.isoDate ? "" : undefined) } : draft;
   let nextBalance = balanceCents;
   let preview: ReturnType<typeof planEdit> | undefined;
+  let order: OrderPlan | null = null;
   try {
     if (edit) {
       preview = planEdit(edit.ledger, input);
+      order = preview.order;
       nextBalance = preview.balance;
     } else if (balanceCents !== null) {
       const parsed = validateTransaction(input);
-      nextBalance = currentAction === "recount" ? parsed.cents : balanceCents + (currentAction === "spend" ? -parsed.cents : parsed.cents);
+      order = ledger ? planOrder(ledger, parsed) : null;
+      nextBalance = order?.balance ?? (currentAction === "recount" ? parsed.cents : balanceCents + (currentAction === "spend" ? -parsed.cents : parsed.cents));
     }
   } catch { /* Preview appears once the fields are valid. */ }
 
@@ -109,8 +114,8 @@ export function TransactionDialog({ edit, action, balanceCents, onClose, onSaved
     try {
       if (edit && !planEdit(edit.ledger, input).changed) return;
       const needsConfirmation = preview ? preview.needsConfirmation :
-        currentAction === "recount" || (currentAction === "spend" && nextBalance! < 0);
-      if (!edit) validateTransaction(input);
+        currentAction === "recount" || (order ? order.negative : currentAction === "spend" && nextBalance! < 0);
+      if (!edit && ledger) planOrder(ledger, validateTransaction(input));
       if (!confirming && needsConfirmation) { setConfirming(true); return; }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Check your entry."); return; }
     submitting.current = true;
@@ -173,11 +178,14 @@ export function TransactionDialog({ edit, action, balanceCents, onClose, onSaved
         {edit && !edit.entry.isoDate && <p className="dialog-description">Leave blank to keep “{edit.entry.date || "No date recorded"}”.</p>}
         <input id={edit ? "edit-date" : "date"} name="date" type="date" required={!edit || !!edit.entry.isoDate} min="1900-01-01" max="9999-12-31" value={date} onChange={event => setDate(event.target.value)} />
       </fieldset>
-      {nextBalance !== null && <div className="balance-preview"><span>{edit ? "Current balance after edit" : currentAction === "recount" ? "New balance" : "Balance after this entry"}</span><strong>{formatMoney(nextBalance)}</strong></div>}
+      {nextBalance !== null && <div className="balance-preview"><span>{edit ? "Current balance after edit" : order ? "Current balance after saving" : currentAction === "recount" ? "New balance" : "Balance after this entry"}</span><strong>{formatMoney(nextBalance)}</strong></div>}
       {confirming && <div className="notice warning" role="status">{preview ? <>
         {preview.switched && `Switch this entry to ${currentAction === "add" ? "Add money" : "Spend money"}? `}
-        {currentAction === "recount" && `Change the counted total from ${formatMoney(preview.entry.balanceCents!)} to ${formatMoney(preview.value)}? `}
+        {currentAction === "recount" && (order ? `Move this recount with a counted total of ${formatMoney(preview.value)}? ` : `Change the counted total from ${formatMoney(preview.entry.balanceCents!)} to ${formatMoney(preview.value)}? `)}
         {preview.negative && "A balance in your history will be below zero. Save anyway?"}
+      </> : order ? <>
+        {currentAction === "recount" && "Save the counted total for this date? "}
+        {order.negative && "A balance in your history will be below zero. Save anyway?"}
       </> : currentAction === "recount" ? `Your balance will change from ${formatMoney(balanceCents!)} to ${formatMoney(nextBalance!)}. Save this recount?` : `This will take your balance below zero, to ${formatMoney(nextBalance!)}. Save it anyway?`}</div>}
       {error && <div className="notice error" role="alert">{error}</div>}
       {uncertain ? <div className="uncertain-actions"><button type="button" className="button secondary" onClick={onClose}>Close and check history</button><button type="button" className="text-button" onClick={() => { setUncertain(false); setError(null); }}>I checked; this entry wasn’t saved</button></div> : <div className="dialog-actions">{confirming && <button type="button" className="button secondary" disabled={saving} onClick={() => setConfirming(false)}>Go back</button>}<button type="submit" className="button primary" disabled={saving || balanceCents === null || (!!edit && preview?.changed === false)}><Check size={18} />{saving ? "Saving…" : confirming ? "Confirm and save" : edit ? "Save changes" : "Save entry"}</button></div>}

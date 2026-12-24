@@ -7,7 +7,8 @@ The app shows the current balance and history, and records **Add money**,
 **Spend money**, and **Recount cash**. It preserves the existing four-column
 ledger and its balance formulas. There is no link that opens Google Sheets from
 the app. Tap a history row to edit it or review a deletion. Confirming
-deletion removes the spreadsheet row. Date-based reordering is deferred.
+deletion removes the spreadsheet row. New and edited entries are placed by
+date. An edit can move a previously misplaced entry, even a description fix.
 
 [SPEC.md](SPEC.md) records product behavior, architecture, the spreadsheet schema,
 and future design. [AGENTS.md](AGENTS.md) records the agent working agreements,
@@ -166,6 +167,10 @@ originals. Local development still targets the disposable copy; Preview stays re
   the following running balance formulas.
 - [ ] **Deletion edge cases:** verify a stale selection cannot delete a
   different entry and a later fixed recount stops balance changes.
+- [x] **Ordering on a disposable copy:** the user verified backdated insertion,
+  moving earlier and later, correcting a misplaced entry via description,
+  inserting a backdated recount, and moving an entry to an earlier date
+  across that reset with same-day ordering and the fixed total preserved.
 - [ ] **After deploying edits, before correcting older transactions:** review
   both original sheets for physical recounts recorded as adjustments. For each
   confirmed recount, copy its Balance (C) and paste **values only** into the

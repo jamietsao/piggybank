@@ -1,6 +1,7 @@
 export type Action = "add" | "spend" | "recount";
 
 export type TransactionInput = {
+  revision?: string;
   action: Action;
   amount: string;
   description: string;

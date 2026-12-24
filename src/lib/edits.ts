@@ -1,4 +1,5 @@
 import { AppError } from "./errors";
+import { planOrder } from "./ordering";
 import { validateTransaction } from "./transactions";
 import type { Ledger } from "./types";
 
@@ -32,11 +33,12 @@ export function planEdit(ledger: Ledger, input: unknown) {
   let first = index;
   while (first > 0 && ledger.entries[first - 1].kind !== "recount") first--;
   const balances = ledger.entries.slice(first, index + 1);
-  const negative = delta !== 0 && balances.some(item => item.balanceCents !== null && item.balanceCents + delta < 0);
+  const order = changed ? planOrder(ledger, { ...change, description, date: date ?? entry.isoDate ?? "" }, entry) : null;
+  const negative = order?.negative ?? (delta !== 0 && balances.some(item => item.balanceCents !== null && item.balanceCents + delta < 0));
   const switched = entry.kind !== change.action;
-  const needsConfirmation = switched || negative || (recount && delta !== 0);
-  const balance = currentBalance + (first === 0 ? delta : 0);
-  return { entry, change, date, description, value, delta, changed, balances, negative, switched, needsConfirmation, balance };
+  const needsConfirmation = switched || negative || (recount && (delta !== 0 || !!order));
+  const balance = order?.balance ?? (currentBalance + (first === 0 ? delta : 0));
+  return { entry, change, date, description, value, delta, changed, balances, negative, switched, needsConfirmation, balance, order };
 }
 
 export function validateEdit(ledger: Ledger, input: unknown) {

@@ -103,7 +103,6 @@ Google brand/scope verification is a separate status from OAuth audience publish
 
 ### Deferred features
 
-- Chronological insertion/reordering.
 - Public registration, automatic spreadsheet discovery, and creation for new
   users. See the future-onboarding design below.
 - Offline transaction queues, recurring allowances, categories, savings goals,
@@ -113,13 +112,14 @@ Google brand/scope verification is a separate status from OAuth audience publish
 
 ### Balance and history
 
-Tap a writable history row to edit it in place. Save changes is disabled
+Tap a writable history row to edit it. Save changes is disabled
 until a value changes. Preserve unmodified date text, including ranges.
 Add and Spend can switch with confirmation. Recounts stay recounts.
 Confirm a changed counted total or an edit producing a negative running
 balance. A single confirmation covers overlapping cases. The preview applies
-the signed difference only until the next recount. Changing a date leaves
-the row in place for this checkpoint.
+the signed difference only until the next recount. Moving across a recount
+recalculates the affected balances in their new order. Moving a recount
+requires confirmation even when the counted total stays the same.
 
 Delete opens a separate confirmation showing the saved entry and projected
 balance. Going back preserves unsaved edits. Confirming removes the entire
@@ -128,8 +128,11 @@ a balance is read-only. Removing a recount resumes the prior balance until
 the next fixed reset. Removing the opening entry starts from zero.
 
 - Home shows the current balance, three money actions, and recent history.
-- History uses reverse spreadsheet row order, not date order. Backdated entries
-  do not move earlier rows or change the ledger's physical ordering.
+- History shows spreadsheet rows newest first. New and redated entries go
+  after others on the same day. Any saved edit can reposition a misplaced
+  entry. Same-day edits preserve relative order. No bulk sort is performed.
+- Order by calendar dates from Sheets serials, ISO dates and US date text
+  (two-digit years use 2000–2099). Skip unrecognized dates as ordering anchors.
 - Show 20 entries initially, with “Show more” in increments of 20. The server
   currently loads the full ledger; this is client-side presentation, not API
   pagination.
@@ -148,9 +151,9 @@ the next fixed reset. Removing the opening entry starts from zero.
 
 | Action | User input | Spreadsheet effect | Confirmation |
 | --- | --- | --- | --- |
-| Add money | Positive amount, description, date | Append positive Amount and running Balance formula | No special confirmation |
-| Spend money | Positive amount, description, date | Append negative Amount and running Balance formula | Warn and allow confirmation if balance would be negative |
-| Recount cash | Nonnegative counted total, date, optional note | Append blank Amount and literal Balance reset | Always confirm the change from the current balance |
+| Add money | Positive amount, description, date | Positive Amount and running Balance formula | Confirm if inserting produces a negative historical balance |
+| Spend money | Positive amount, description, date | Negative Amount and running Balance formula | Warn and allow confirmation if balance would be negative |
+| Recount cash | Nonnegative counted total, date, optional note | Blank Amount and literal Balance reset | Always confirm the counted total |
 
 All actions default the date to the device's local calendar date. New dates must
 be valid `YYYY-MM-DD` dates from 1900-01-01 through 9999-12-31; backdating is
@@ -204,7 +207,7 @@ It is not the sum of Amount: historical recounts deliberately reset the balance.
 Formatting-only rows are ignored. A missing or formula-error balance in the
 latest populated row blocks writes; do not silently fall back to an older balance.
 
-Append a complete row in one `spreadsheets.batchUpdate` / `appendCells` request.
+For entries at the end, append a complete row in one `spreadsheets.batchUpdate` / `appendCells` request.
 Google selects the appended row on the server. Ordinary app entries use:
 
 ```text
@@ -219,6 +222,11 @@ calendar date, so storage does not shift it across time zones.
 
 ### Compatibility and limitations
 
+- Backdated inserts and moves use the current revision and one batch of
+  `insertDimension` or `moveDimension` and cell updates. Repair changed
+  balance dependencies, using the opening Amount for the first ordinary
+  row. Keep fixed recounts intact. Reject gaps and unsupported formulas
+  in the affected chain. The same read/write race as deletion applies.
 - Keep the tab dedicated to ledger entries. `appendCells` appends after the last
   row with data anywhere in the tab; unrelated data below the ledger or in other
   columns could move the append point. Put summaries on another tab.
@@ -324,7 +332,7 @@ suppresses that referrer and can prevent Picker from loading.
 | `GET /api/auth/callback` | Verify authorization and establish login | Redirect to home |
 | `POST /api/auth/logout` | Clear session | Redirect to home |
 | `GET /api/ledger` | Read the account's ledger | `Ledger` |
-| `POST /api/transactions` | Validate and append a money entry | `{ saved: true }` |
+| `POST /api/transactions` | Validate and insert or append a money entry | `{ saved: true }` |
 | `PATCH /api/transactions` | Edit by row and revision using transaction fields, omitting date to retain historical text | `{ saved: true }` |
 | `DELETE /api/transactions` | Confirm row, revision and projected balance in cents | `{ deleted: true }` |
 | `GET /api/connection` | Obtain short-lived Picker credentials | `{ pickerToken, apiKey, appId }` |
@@ -334,6 +342,7 @@ Transaction JSON matches the shared type in `src/lib/types.ts`:
 
 ```ts
 type TransactionInput = {
+  revision?: string; // Required for historical insertion
   action: "add" | "spend" | "recount";
   amount: string; // Positive unsigned decimal text; recount may be zero
   description: string;
@@ -343,7 +352,7 @@ type TransactionInput = {
 };
 ```
 
-`Ledger` contains `balanceCents: number | null`, reverse-row-ordered `entries`,
+`Ledger` contains a snapshot `revision`, `balanceCents: number | null`, reverse-row-ordered `entries`,
 `canWrite`, and `problem: string | null`. Each entry has `row`, displayed `date`,
 `description`, nullable `amountCents`/`balanceCents`, and `kind`. A blank/non-numeric
 amount is displayed as a recount; supported balance resets should use blank Amount.

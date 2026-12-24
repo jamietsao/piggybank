@@ -1,4 +1,5 @@
 import "server-only";
+import { validateInsertion, type OrderPlan } from "./ordering";
 import { validateDeletion, validateEdit } from "./edits";
 import type { Ledger } from "./types";
 import { localToday } from "./money";
@@ -30,9 +31,16 @@ export function deleteDemo(input: unknown) {
   ledger.revision = crypto.randomUUID();
 }
 
+function applyOrder(ledger: Ledger, plan: OrderPlan) {
+  ledger.entries = plan.entries.map((item, i) => ({ ...item, row: plan.baseRow + i })).reverse();
+  ledger.balanceCents = plan.balance;
+  ledger.revision = crypto.randomUUID();
+}
+
 export function editDemo(input: unknown) {
   const ledger = readDemo();
-  const { entry, date, description, value, delta, balances, balance, change } = validateEdit(ledger, input);
+  const { entry, date, description, value, delta, balances, balance, change, order } = validateEdit(ledger, input);
+  if (order) return applyOrder(ledger, order);
   for (const item of balances) item.balanceCents = item.balanceCents! + delta;
   if (date) entry.date = entry.isoDate = date;
   entry.description = description;
@@ -44,6 +52,8 @@ export function editDemo(input: unknown) {
 export function readDemo() { demoGlobal.piggybankDemo ??= structuredClone(initial); return demoGlobal.piggybankDemo; }
 export function appendDemo(transaction: ValidatedTransaction) {
   const ledger = readDemo();
+  const plan = validateInsertion(ledger, transaction);
+  if (plan) return applyOrder(ledger, plan);
   const balance = ledger.balanceCents!;
   requireConfirmation(transaction, balance);
   ledger.revision = crypto.randomUUID();

@@ -17,6 +17,14 @@ export function cellCents(cell: Cell | undefined): number | null {
 function text(cell: Cell | undefined): string { return cell?.formattedValue ?? cell?.effectiveValue?.stringValue ?? ""; }
 function populated(cell: Cell): boolean { return cell.effectiveValue !== undefined || cell.userEnteredValue !== undefined || Boolean(cell.formattedValue); }
 
+function textDate(value: string): string | undefined {
+  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(value.trim());
+  const iso = us ? `${us[3].length === 2 ? "20" : ""}${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}` : value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso < "1900-01-01") return;
+  const parsed = new Date(iso + "T00:00:00Z");
+  if (Number.isFinite(parsed.getTime()) && parsed.toISOString().startsWith(iso)) return iso;
+}
+
 export function parseLedger(rows: { values?: Cell[] }[], writesAllowed = true): Ledger {
   const headers = rows[0]?.values || [];
   const names = headers.slice(0, 4).map(header => text(header).trim().toLowerCase());
@@ -29,7 +37,7 @@ export function parseLedger(rows: { values?: Cell[] }[], writesAllowed = true): 
     if (!cells.some(populated)) return;
     const amountCents = cellCents(cells[1]);
     const balanceCents = cellCents(cells[2]);
-    let cellsDate: string | undefined;
+    let cellsDate = textDate(text(cells[0]));
     const serial = cells[0]?.effectiveValue?.numberValue;
     if (serial !== undefined && serial >= 2 && serial < 2958466) {
       cellsDate = new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86400000).toISOString().slice(0, 10);

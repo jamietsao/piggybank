@@ -1,4 +1,6 @@
 import "server-only";
+import { orderRequests } from "./order-requests";
+import { validateInsertion } from "./ordering";
 import { createHash } from "node:crypto";
 import { validateDeletion, validateEdit } from "./edits";
 import { dateSerial } from "./transactions";
@@ -49,7 +51,7 @@ export async function readSheet(token: string, connection: SheetConnection) {
 export async function editTransaction(token: string, connection: SheetConnection, input: unknown) {
   if (!writesEnabled()) throw new AppError("READ_ONLY", "This sheet is read-only.", 403);
   const { rows, ledger } = await readSnapshot(token, connection);
-  const { entry, date, description, value, delta, balances } = validateEdit(ledger, input);
+  const { entry, date, description, value, delta, balances, order, change } = validateEdit(ledger, input);
   const requests: object[] = [];
   function update(columnIndex: number, userEnteredValue: Cell["userEnteredValue"], formatDate = false) {
     requests.push({ updateCells: {
@@ -58,7 +60,7 @@ export async function editTransaction(token: string, connection: SheetConnection
       fields: formatDate ? "userEnteredValue,userEnteredFormat.numberFormat" : "userEnteredValue",
     } });
   }
-  if (date) update(0, { numberValue: dateSerial(date) }, !entry.isoDate);
+  if (date) update(0, { numberValue: dateSerial(date) }, rows[entry.row - 1].values?.[0]?.effectiveValue?.numberValue === undefined);
   if (description !== entry.description) update(3, { stringValue: description });
   if (delta) {
     const cells = rows[entry.row - 1].values!;
@@ -73,7 +75,7 @@ export async function editTransaction(token: string, connection: SheetConnection
     }
     // Leave running formulas intact. Only a literal opening balance may
     // need updating alongside its matching starting amount.
-    for (const item of balances) {
+    for (const item of order ? [] : balances) {
       if (item.kind === "recount") continue;
       if (item.balanceCents === null) throw unsupported;
       if (rows[item.row - 1].values?.[2]?.userEnteredValue?.formulaValue) continue;
@@ -81,6 +83,7 @@ export async function editTransaction(token: string, connection: SheetConnection
       update(2, { numberValue: value / 100 });
     }
   }
+  if (order) requests.push(...orderRequests(connection.sheetId, rows, order, change));
   await googleRequest(token, `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(connection.spreadsheetId)}:batchUpdate`,
     { method: "POST", body: JSON.stringify({ requests }) }, true);
 }
@@ -123,8 +126,15 @@ export async function deleteTransaction(token: string, connection: SheetConnecti
 
 export async function appendTransaction(token: string, connection: SheetConnection, transaction: ValidatedTransaction) {
   if (!writesEnabled()) throw new AppError("READ_ONLY", "Saving is not enabled yet. A parent needs to finish the Google access check first.", 403);
-  const ledger = await readSheet(token, connection);
+  const { ledger, rows } = await readSnapshot(token, connection);
   if (!ledger.canWrite || ledger.balanceCents === null) throw new AppError("INVALID_BALANCE", ledger.problem || "Repair the sheet balance before saving.", 422);
+  const plan = validateInsertion(ledger, transaction);
+  if (plan) {
+    const requests = orderRequests(connection.sheetId, rows, plan, transaction);
+    await googleRequest(token, `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(connection.spreadsheetId)}:batchUpdate`,
+      { method: "POST", body: JSON.stringify({ requests }) }, true);
+    return;
+  }
   requireConfirmation(transaction, ledger.balanceCents);
   // appendCells chooses the row on Google's server. The formula refers to its own
   // row, so simultaneous appends never overwrite or use a stale row number.

@@ -28,6 +28,13 @@ test.beforeEach(async ({ page }) => {
       Object.assign(ledger.entries[0], { description: entry.description, date: entry.date, isoDate: entry.date, amountCents: signed, balanceCents: ledger.balanceCents, kind: entry.action });
       return route.fulfill({ json: { saved: true } });
     }
+    if (entry.date === "2024-02-29") {
+      expect(entry).toMatchObject({ revision: "fixture" });
+      ledger.entries[0].balanceCents! += signed;
+      ledger.balanceCents = ledger.entries[0].balanceCents;
+      ledger.entries.splice(1, 0, { row: 27, date: entry.date, description: entry.description, amountCents: signed, balanceCents: 29000 + signed, kind: entry.action });
+      return route.fulfill({ json: { saved: true } });
+    }
     ledger = { ...ledger, balanceCents: entry.action === "recount" ? cents : ledger.balanceCents! + signed };
     ledger.entries = [{ row: ledger.entries[0].row + 1, date: entry.date, description: entry.description || "Recounted cash", amountCents: entry.action === "recount" ? null : signed, balanceCents: ledger.balanceCents, kind: entry.action }, ...ledger.entries];
     await route.fulfill({ json: { saved: true } });
@@ -124,8 +131,9 @@ test("adds money with a backdated entry and literal formula-like description", a
   await page.getByRole("button", { name: "Save entry" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
   await expect(page.getByLabel("Current balance")).toContainText("$282.34");
-  await expect(page.locator(".transaction-row").first()).toContainText("=Birthday money");
-  await expect(page.locator(".transaction-row").first()).toContainText("2024-02-29");
+  await expect(page.locator(".transaction-row").first()).toContainText("A new book");
+  await expect(page.locator(".transaction-row").nth(1)).toContainText("=Birthday money");
+  await expect(page.locator(".transaction-row").nth(1)).toContainText("2024-02-29");
 });
 
 test("warns before recording a negative balance", async ({ page }) => {

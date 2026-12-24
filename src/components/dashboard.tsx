@@ -105,6 +105,6 @@ export function Dashboard({ viewer }: { viewer: Viewer }) {
     {editing && <TransactionDialog edit={editing} action={editing.entry.kind} balanceCents={editing.ledger.balanceCents}
       onClose={() => setEditing(null)} onRefresh={refresh}
       onSaved={async (deleted) => { setStatus(deleted ? "Your entry was deleted." : "Your changes are saved."); await refresh(); }} />}
-    <TransactionDialog action={active} balanceCents={ledger?.balanceCents ?? null} onClose={() => setActive(null)} onRefresh={refresh} onSaved={async () => { setStatus("Your entry is saved."); await refresh(); }} />
+    <TransactionDialog ledger={ledger} action={active} balanceCents={ledger?.balanceCents ?? null} onClose={() => setActive(null)} onRefresh={refresh} onSaved={async () => { setStatus("Your entry is saved."); await refresh(); }} />
   </div>;
 }
